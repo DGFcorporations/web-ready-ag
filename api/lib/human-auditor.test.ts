@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { auditHumanGradePage } from "./human-auditor";
 import { auditMobileVitals } from "./mobile-vitals";
 import { auditContrast, calculateContrastRatio, parseColor } from "./contrast-checker";
-import { buildLinkGraph, extractInternalLinks, normalizePath } from "./link-graph";
+import { buildLinkGraph, normalizePath } from "./link-graph";
 import { auditClientRuntime, parseCspDirectives, isAllowedByCsp } from "./client-runtime";
 import { auditHtmlAgainstTitanStandard } from "./titan-engine";
 
@@ -111,15 +111,6 @@ describe("Human-Grade WebAG Audits — Mobile TBT, WCAG Contrast, Orphan Crawler
       const aboutHtml = `<!doctype html><html><body><a href="/">Home</a><a href="/contact">Contact</a></body></html>`;
       const servicesHtml = `<!doctype html><html><body><a href="/">Home</a></body></html>`;
       const contactHtml = `<!doctype html><html><body><a href="/">Home</a></body></html>`;
-
-      // /med-spas/ is in the sitemap, but NOT linked anywhere in the DOM link graph!
-      const sitemap = `<urlset>
-        <loc>https://example.com/</loc>
-        <loc>https://example.com/about</loc>
-        <loc>https://example.com/services</loc>
-        <loc>https://example.com/contact</loc>
-        <loc>https://example.com/med-spas</loc>
-      </urlset>`;
 
       const pages = [
         { url: "https://example.com/", html: homepageHtml },

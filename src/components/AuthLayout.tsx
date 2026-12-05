@@ -119,6 +119,7 @@ function AuthLayoutContent({
 
   useEffect(() => {
     if (isCollapsed) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- stop resizing once the sidebar collapses
       setIsResizing(false);
     }
   }, [isCollapsed]);

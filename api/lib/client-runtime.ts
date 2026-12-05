@@ -1,4 +1,4 @@
-// @ts-ignore
+// @ts-expect-error jsdom is aliased to a browser shim in the client bundle
 import { JSDOM } from "jsdom";
 import type {
   ClientRuntimeResult,

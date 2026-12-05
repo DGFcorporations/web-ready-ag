@@ -5,8 +5,6 @@ import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { appRouter } from "./router";
 import { createContext } from "./context";
 import { env } from "./lib/env";
-import { createOAuthCallbackHandler } from "./kimi/auth";
-import { Paths } from "@contracts/constants";
 import { aeoRouter } from "./routers/aeo";
 import { buildAeoPayload, buildAeoMarkdownPayload } from "./lib/aeo-payload";
 import { createNegotiationMiddleware } from "./lib/content-negotiation";
@@ -21,7 +19,6 @@ app.use("*", securityHeaders);
 app.route("/", aeoRouter);
 
 app.use(bodyLimit({ maxSize: 50 * 1024 * 1024 }));
-app.get(Paths.oauthCallback, createOAuthCallbackHandler());
 app.use("/api/trpc/*", async (c) => {
   return fetchRequestHandler({
     endpoint: "/api/trpc",

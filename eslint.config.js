@@ -20,4 +20,9 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // shadcn/ui primitives and the tRPC provider intentionally co-export helpers with components.
+    files: ['src/components/ui/**', 'src/providers/**'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
 ])

@@ -57,7 +57,7 @@ describe("BlogPost SEO", () => {
       data: mockPost,
       isLoading: false,
       isError: false,
-    } as any);
+    } as never);
 
     render(<BlogPost />);
 
@@ -87,7 +87,7 @@ describe("BlogPost SEO", () => {
       data: mockPost,
       isLoading: false,
       isError: false,
-    } as any);
+    } as never);
 
     render(<BlogPost />);
 
