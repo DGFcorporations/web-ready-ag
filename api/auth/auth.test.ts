@@ -43,3 +43,14 @@ describe("self-owned auth", () => {
 function vi_reset_env() {
   process.env.SESSION_SECRET = "x".repeat(40);
 }
+
+describe("admin-only accounts (owner decision 2A)", () => {
+  it("treats accounts without a local password as retired", async () => {
+    const { isActiveAccount } = await import("./account");
+    expect(isActiveAccount({ passwordHash: null })).toBe(false);
+    expect(isActiveAccount({ passwordHash: undefined })).toBe(false);
+    expect(isActiveAccount({ passwordHash: "" })).toBe(false);
+    expect(isActiveAccount({ passwordHash: "not-a-scrypt-hash" })).toBe(false);
+    expect(isActiveAccount({ passwordHash: "scrypt$32768$8$1$c2FsdA==$aGFzaA==" })).toBe(true);
+  });
+});
