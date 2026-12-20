@@ -321,3 +321,71 @@ export interface Enterprise4LayerReport {
     externalSourcesCount: number;
   };
 }
+
+export interface WellKnownFetch {
+  status: number | null;
+  contentType: string | null;
+  body: string;
+  truncated: boolean;
+  error?: string;
+}
+
+export interface AgentReadinessInput {
+  html: string;
+  pageHeaders?: Record<string, string>;
+  apiCatalog: WellKnownFetch | null;
+  agentsJson: WellKnownFetch | null;
+  declaresPublicApi?: boolean;
+}
+
+export interface WebMcpAuditResult {
+  applicable: boolean;
+  formsTotal: number;
+  declarativeTools: number;
+  imperativeRegistrations: number;
+  legacyNavigatorApi: boolean;
+  externalScriptsUninspected: number;
+}
+
+export type ApiCatalogState =
+  | "valid"
+  | "invalid"
+  | "absent"
+  | "unreachable"
+  | "not_fetched";
+
+export interface ApiCatalogAuditResult {
+  applicable: boolean;
+  state: ApiCatalogState;
+  linksetEntries: number;
+  mediaTypeOk: boolean;
+  profileOk: boolean;
+  linkHeaderAdvertised: boolean;
+}
+
+export type AgentsJsonState =
+  | "present"
+  | "invalid"
+  | "absent"
+  | "unreachable"
+  | "not_fetched";
+
+export interface AgentsJsonAuditResult {
+  state: AgentsJsonState;
+  weighted: false;
+}
+
+export type AgentReadinessStatus =
+  | "pass"
+  | "partial"
+  | "fail"
+  | "not_applicable";
+
+export interface AgentReadinessResult {
+  status: AgentReadinessStatus;
+  score: number | null;
+  webmcp: WebMcpAuditResult;
+  apiCatalog: ApiCatalogAuditResult;
+  agentsJson: AgentsJsonAuditResult;
+  findings: string[];
+}

@@ -1,6 +1,6 @@
 # Subsystem Contract: Agent-Readiness Layer (WebMCP + API Catalog + agents.json)
 
-- **Status:** DRAFT (awaiting owner approval; no implementation code may be written until APPROVED)
+- **Status:** IMPLEMENTED (owner 1A, 2A, 3A on 2026-12-20; pending independent lead review & qoder-cli final gate)
 - **Owner decision of record:** `1A` (2026-12-18) — build the agent-readiness layer in the audit engine, contract first.
 - **Upstream:** `docs/plans/2026-10-23-web-ag-dominance-platform-contract.md` (7-Layer Titan + Enterprise 4-Layer engine)
 - **Downstream consumers:** Titan audit UI (`src/sections/titan/*`), `/api/titan-audit` route, tRPC `titan` router, Ace `ace-web-ag` sub-agent (via the Python parity port, slice 5 only)
@@ -137,9 +137,10 @@ Any file NOT listed here is OUT OF SCOPE during execution. Each slice is one ato
 - **Automated:** `npm test`, `npm run check`, `npm run lint`, `npm run build` — all exit 0 per slice. Slice 5: Ace's pytest suite.
 - **Manual / Live:** Run a live audit against one owned DGF property; confirm the 2 new fetches appear and existing scores match a pre-change run of the same URL.
 - **Independent gate:** non-authoring lead review, then `qoder-cli` final gate; no push without owner decision.
-- **Status:** DRAFT
+- **Status:** IMPLEMENTED (owner 1A, 2A, 3A on 2026-12-20; pending independent lead review & qoder-cli final gate)
 
-## 9. Open Decisions (owner)
+## 9. Open Decisions (Resolved 2026-12-20)
 
-- **D-1 Branch target:** build on this enterprise branch (contains the self-owned auth) vs. the 2026-12-13 sandbox security worktree named as release candidate.
-- **D-2 Ace parity:** include slice 5 in this approval vs. approve separately after slices 1–4 land.
+- **D-1 Branch target — RESOLVED (`2A`):** Build on the current enterprise branch (`enterprise-upgrade/web-ready-ag-dashboard`) carrying the self-owned auth rewrite; reconcile with the sandbox security worktree during final release consolidation.
+- **D-2 Ace parity — RESOLVED (`1A`):** Include slice 5 (`repos/ace`) in this approved execution.
+- **Logout revocation — RESOLVED (`3A`):** Keep server-side logout revocation out of scope for this contract; handle in a dedicated security hardening slice after agent-readiness lands.
