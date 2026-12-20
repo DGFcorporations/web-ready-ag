@@ -88,6 +88,7 @@ export interface SafeFetchResult {
   ttfbMs: number;
   headers?: Record<string, string>;
   redirectChain?: RedirectHop[];
+  truncated?: boolean;
   error?: string;
 }
 
@@ -100,6 +101,8 @@ export interface LiveProbeMetadata {
   hasLlmsTxt: boolean;
   hasLlmsFullTxt: boolean;
   hasSitemap?: boolean;
+  hasApiCatalog?: boolean;
+  hasAgentsJson?: boolean;
   finalUrl: string;
   redirectChain?: RedirectHop[];
   botProbes?: BotAccessProbe[];
@@ -393,16 +396,23 @@ async function verifyDnsResolutionIsPublic(
   }
 }
 
-async function readBoundedBody(response: Response, maxBytes: number): Promise<string> {
+async function readBoundedBody(
+  response: Response,
+  maxBytes: number,
+): Promise<{ text: string; truncated: boolean }> {
   if (!response.body) {
     const text = await response.text();
-    return text.slice(0, maxBytes);
+    return {
+      text: text.slice(0, maxBytes),
+      truncated: text.length > maxBytes,
+    };
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: false });
   const chunks: string[] = [];
   let totalBytes = 0;
+  let truncated = false;
 
   try {
     while (true) {
@@ -410,9 +420,10 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<st
       if (done || !value) break;
 
       const remaining = maxBytes - totalBytes;
-      if (value.byteLength >= remaining) {
+      if (value.byteLength > remaining) {
         chunks.push(decoder.decode(value.subarray(0, remaining), { stream: false }));
         totalBytes += remaining;
+        truncated = true;
         await reader.cancel().catch(() => undefined);
         break;
       }
@@ -425,7 +436,7 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<st
     reader.releaseLock();
   }
 
-  return chunks.join("");
+  return { text: chunks.join(""), truncated };
 }
 
 /**
@@ -564,7 +575,7 @@ export async function safeFetchText(
         headers[key.toLowerCase()] = value;
       });
 
-      const text = await readBoundedBody(res, maxBytes);
+      const { text, truncated } = await readBoundedBody(res, maxBytes);
       return {
         ok: res.status >= 200 && res.status < 300,
         status: res.status,
@@ -573,6 +584,7 @@ export async function safeFetchText(
         ttfbMs,
         headers,
         redirectChain,
+        truncated,
         error: res.status >= 400 ? `HTTP ${res.status}` : undefined,
       };
     } catch (err) {
@@ -660,12 +672,23 @@ export async function probeAndAuditLiveUrl(
   }
 
   const origin = validation.origin;
-  const [pageRes, robotsRes, llmsRes, llmsFullRes, sitemapRes, botProbes] = await Promise.all([
+  const [
+    pageRes,
+    robotsRes,
+    llmsRes,
+    llmsFullRes,
+    sitemapRes,
+    apiCatalogRes,
+    agentsJsonRes,
+    botProbes,
+  ] = await Promise.all([
     safeFetchText(validation.url.href, { ...options, maxBytes: MAX_HTML_BYTES }),
     safeFetchText(`${origin}/robots.txt`, { ...options, maxBytes: MAX_ROBOTS_BYTES }),
     safeFetchText(`${origin}/llms.txt`, { ...options, maxBytes: MAX_ROBOTS_BYTES }),
     safeFetchText(`${origin}/llms-full.txt`, { ...options, maxBytes: MAX_ROBOTS_BYTES }),
     safeFetchText(`${origin}/sitemap.xml`, { ...options, maxBytes: MAX_ROBOTS_BYTES * 2 }),
+    safeFetchText(`${origin}/.well-known/api-catalog`, { ...options, maxBytes: MAX_ROBOTS_BYTES }),
+    safeFetchText(`${origin}/.well-known/agents.json`, { ...options, maxBytes: MAX_ROBOTS_BYTES }),
     options.probeBots ? probeAiBotAccess(validation.url.href, options) : Promise.resolve(undefined),
   ]);
 
@@ -716,6 +739,21 @@ export async function probeAndAuditLiveUrl(
     probeError: pageRes.error,
     redirectChain: pageRes.redirectChain,
     botProbes,
+    pageHeaders: pageRes.headers,
+    apiCatalog: {
+      status: apiCatalogRes.status,
+      contentType: apiCatalogRes.headers?.["content-type"] ?? null,
+      body: apiCatalogRes.text,
+      truncated: Boolean(apiCatalogRes.truncated),
+      error: apiCatalogRes.error,
+    },
+    agentsJson: {
+      status: agentsJsonRes.status,
+      contentType: agentsJsonRes.headers?.["content-type"] ?? null,
+      body: agentsJsonRes.text,
+      truncated: Boolean(agentsJsonRes.truncated),
+      error: agentsJsonRes.error,
+    },
   });
 
   return {
@@ -728,6 +766,8 @@ export async function probeAndAuditLiveUrl(
       hasLlmsTxt,
       hasLlmsFullTxt,
       hasSitemap,
+      hasApiCatalog: audit.agentReadiness?.apiCatalog.state === "valid",
+      hasAgentsJson: audit.agentReadiness?.agentsJson.state === "present",
       finalUrl: pageRes.finalUrl || validation.url.href,
       redirectChain: pageRes.redirectChain,
       botProbes,

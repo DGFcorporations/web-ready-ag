@@ -10,8 +10,10 @@ import {
 import type { HumanGradeAuditResult } from "./human-audit-types";
 import { auditHumanGradePage } from "./human-auditor";
 import {
+  auditAgentReadiness,
   buildEnterpriseRobotsTxt,
   evaluateEnterprise4Layers,
+  type AgentReadinessResult,
   type BotHttpProbeResult,
   type CanonicalEntityProfile,
   type CrawlLogEntry,
@@ -19,6 +21,7 @@ import {
   type ExternalEntitySnapshot,
   type GeoPromptRunInput,
   type RedirectHop,
+  type WellKnownFetch,
 } from "./enterprise";
 
 export interface WebAgLayerSpec {
@@ -76,6 +79,10 @@ export interface TitanAuditInput {
   lcpMs?: number;
   inpMs?: number;
   cls?: number;
+  pageHeaders?: Record<string, string>;
+  apiCatalog?: WellKnownFetch | null;
+  agentsJson?: WellKnownFetch | null;
+  declaresPublicApi?: boolean;
 }
 
 export interface TitanAuditResult {
@@ -97,6 +104,7 @@ export interface TitanAuditResult {
   };
   humanGradeAudit?: HumanGradeAuditResult;
   enterpriseAudit?: Enterprise4LayerReport;
+  agentReadiness?: AgentReadinessResult;
 }
 
 export const WEB_AG_LAYERS: WebAgLayerSpec[] = [
@@ -550,7 +558,13 @@ export function auditHtmlAgainstTitanStandard(input: TitanAuditInput): TitanAudi
     cls: input.cls ?? humanGradeAudit?.mobileVitals.cls,
   });
 
-  return {
+  const hasAgentReadinessInput =
+    input.pageHeaders !== undefined ||
+    input.apiCatalog !== undefined ||
+    input.agentsJson !== undefined ||
+    input.declaresPublicApi !== undefined;
+
+  const baseResult: TitanAuditResult = {
     url: input.url,
     overallScore,
     engineScores,
@@ -559,4 +573,16 @@ export function auditHtmlAgainstTitanStandard(input: TitanAuditInput): TitanAudi
     humanGradeAudit,
     enterpriseAudit,
   };
+
+  if (hasAgentReadinessInput) {
+    baseResult.agentReadiness = auditAgentReadiness({
+      html,
+      pageHeaders: input.pageHeaders,
+      apiCatalog: input.apiCatalog ?? null,
+      agentsJson: input.agentsJson ?? null,
+      declaresPublicApi: input.declaresPublicApi,
+    });
+  }
+
+  return baseResult;
 }
