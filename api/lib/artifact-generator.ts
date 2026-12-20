@@ -7,6 +7,19 @@ import {
 import { buildCanonicalRobotsTxt, WEB_AG_LAYERS } from "./titan-engine";
 import { mdLink } from "./llms-txt";
 
+export interface ApiEndpointSpec {
+  anchor: string;
+  serviceDesc?: string;
+  serviceDoc?: string;
+  statusUrl?: string;
+}
+
+export interface AgentReadinessArtifacts {
+  apiCatalogJson?: string;
+  webmcpToolsJs: string;
+  formAttributeSnippet: string;
+}
+
 export interface ArtifactGeneratorInput {
   domain: string;
   brandName: string;
@@ -17,6 +30,8 @@ export interface ArtifactGeneratorInput {
   startingPrice?: string;
   /** ISO date (YYYY-MM-DD…) for WebPage.dateModified; defaults to today (UTC). */
   dateModified?: string;
+  /** Optional public API endpoints to emit an RFC 9727 api-catalog JSON artifact. */
+  apiEndpoints?: ApiEndpointSpec[];
 }
 
 export interface GeneratedLayerArtifact {
@@ -45,6 +60,7 @@ export interface TitanArtifactBundle {
   indexNowPayload: string;
   fullHtmlPreview: string;
   layerArtifacts: GeneratedLayerArtifact[];
+  agentReadinessArtifacts?: AgentReadinessArtifacts;
 }
 
 function escapeHtml(raw: string): string {
@@ -519,6 +535,71 @@ export function generateTitanLayerArtifacts(input: ArtifactGeneratorInput): Tita
     },
   ];
 
+  const apiCatalogJson =
+    input.apiEndpoints && input.apiEndpoints.length > 0
+      ? JSON.stringify(
+          {
+            linkset: input.apiEndpoints.map((ep) => {
+              const entry: Record<string, unknown> = { anchor: ep.anchor };
+              if (ep.serviceDesc) {
+                entry["service-desc"] = [{ href: ep.serviceDesc, type: "application/openapi+json" }];
+              }
+              if (ep.serviceDoc) {
+                entry["service-doc"] = [{ href: ep.serviceDoc, type: "text/html" }];
+              }
+              if (ep.statusUrl) {
+                entry["status"] = [{ href: ep.statusUrl, type: "application/json" }];
+              }
+              return entry;
+            }),
+          },
+          null,
+          2,
+        )
+      : undefined;
+
+  const toolBaseName = toSlug(brandName).replace(/-/g, "_");
+  const webmcpToolsJs = [
+    "// External CSP-safe WebMCP tool registration (no inline script required).",
+    "// Feature-detects current document.modelContext and legacy navigator.modelContext.",
+    "(function registerWebMcpTools() {",
+    "  const mc =",
+    "    typeof document !== 'undefined' && document.modelContext",
+    "      ? document.modelContext",
+    "      : typeof navigator !== 'undefined' && navigator.modelContext",
+    "        ? navigator.modelContext",
+    "        : null;",
+    "  if (!mc || typeof mc.registerTool !== 'function') return;",
+    "  mc.registerTool({",
+    `    name: "${toolBaseName}_request_consultation",`,
+    `    description: "Submit a consultation inquiry for ${brandName} (${niche}).",`,
+    "    inputSchema: {",
+    '      type: "object",',
+    "      properties: {",
+    '        email: { type: "string", description: "Contact email address" },',
+    '        service: { type: "string", description: "Requested service" }',
+    "      },",
+    '      required: ["email"]',
+    "    },",
+    "    execute: async function (params) {",
+    `      return { ok: true, target: "${origin}/contact", params };`,
+    "    }",
+    "  });",
+    "})();",
+    "",
+  ].join("\n");
+
+  const formAttributeSnippet = [
+    `<form action="${escapeHtml(origin)}/contact" method="post"`,
+    `      toolname="${escapeHtml(toolBaseName)}_request_consultation"`,
+    `      tooldescription="Request a consultation with ${escapeHtml(brandName)}">`,
+    '  <label>Email <input type="email" name="email" required /></label>',
+    `  <button type="submit">Request Consultation</button>`,
+    "</form>",
+    '<!-- Load WebMCP tool script externally to preserve strict CSP: -->',
+    '<script src="/webmcp-tools.js" defer></script>',
+  ].join("\n");
+
   return {
     normalizedDomain: origin,
     brandName,
@@ -535,5 +616,10 @@ export function generateTitanLayerArtifacts(input: ArtifactGeneratorInput): Tita
     indexNowPayload,
     fullHtmlPreview,
     layerArtifacts,
+    agentReadinessArtifacts: {
+      ...(apiCatalogJson !== undefined ? { apiCatalogJson } : {}),
+      webmcpToolsJs,
+      formAttributeSnippet,
+    },
   };
 }
