@@ -2,9 +2,13 @@ import type { TitanAuditResult } from "../../../api/lib/titan-engine";
 
 export interface EnterpriseAuditTabProps {
   enterpriseAudit: NonNullable<TitanAuditResult["enterpriseAudit"]>;
+  agentReadiness?: TitanAuditResult["agentReadiness"];
 }
 
-export default function EnterpriseAuditTab({ enterpriseAudit }: EnterpriseAuditTabProps) {
+export default function EnterpriseAuditTab({
+  enterpriseAudit,
+  agentReadiness,
+}: EnterpriseAuditTabProps) {
   return (
     <div className="space-y-6 mb-10">
       <div className="bg-[#141414] border border-[#2A2A2A] p-6">
@@ -181,6 +185,102 @@ export default function EnterpriseAuditTab({ enterpriseAudit }: EnterpriseAuditT
           </table>
         </div>
       </div>
+
+      {agentReadiness && (
+        <div
+          aria-label="Agent Readiness"
+          className="bg-[#141414] border border-[#2A2A2A] p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C]">
+                Agent Readiness — WebMCP, RFC 9727 API Catalog &amp; agents.json
+              </h4>
+              <p className="text-[#8A8A8A] text-[12px] mt-1">
+                Separate unweighted diagnostic section. Does not alter Enterprise 4-Layer or 7-Layer scores.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 font-mono text-[11px]">
+              <span
+                className={`px-2.5 py-1 border uppercase ${
+                  agentReadiness.status === "pass"
+                    ? "border-[#234524] bg-[#234524]/30 text-green-300"
+                    : agentReadiness.status === "partial"
+                      ? "border-[#C8A45C] bg-[#C8A45C]/10 text-[#C8A45C]"
+                      : agentReadiness.status === "fail"
+                        ? "border-red-900 bg-red-950/40 text-red-300"
+                        : "border-[#2A2A2A] bg-[#0A0A0A] text-[#8A8A8A]"
+                }`}
+              >
+                {agentReadiness.status}
+              </span>
+              <span className="px-2.5 py-1 border border-[#2A2A2A] text-white">
+                {agentReadiness.score === null ? "N/A" : `${agentReadiness.score}/100`}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px] text-[#D1D5DB]">
+            <div className="bg-[#0A0A0A] border border-[#2A2A2A] p-4 space-y-1">
+              <div className="font-mono text-[11px] uppercase text-[#C8A45C]">
+                WebMCP Tools
+              </div>
+              <div>
+                <strong className="text-white">Status:</strong>{" "}
+                {agentReadiness.webmcp.applicable ? "Applicable" : "Not applicable"}
+              </div>
+              <div>
+                <strong className="text-white">Forms:</strong>{" "}
+                {agentReadiness.webmcp.declarativeTools}/{agentReadiness.webmcp.formsTotal} declarative
+              </div>
+              <div>
+                <strong className="text-white">Imperative:</strong>{" "}
+                {agentReadiness.webmcp.imperativeRegistrations} registration(s)
+              </div>
+            </div>
+
+            <div className="bg-[#0A0A0A] border border-[#2A2A2A] p-4 space-y-1">
+              <div className="font-mono text-[11px] uppercase text-[#C8A45C]">
+                API Catalog (RFC 9727)
+              </div>
+              <div>
+                <strong className="text-white">State:</strong>{" "}
+                {agentReadiness.apiCatalog.state}
+              </div>
+              <div>
+                <strong className="text-white">Entries:</strong>{" "}
+                {agentReadiness.apiCatalog.linksetEntries} linkset(s)
+              </div>
+              <div>
+                <strong className="text-white">Link header:</strong>{" "}
+                {agentReadiness.apiCatalog.linkHeaderAdvertised ? "Advertised" : "Absent"}
+              </div>
+            </div>
+
+            <div className="bg-[#0A0A0A] border border-[#2A2A2A] p-4 space-y-1">
+              <div className="font-mono text-[11px] uppercase text-[#C8A45C]">
+                agents.json
+              </div>
+              <div>
+                <strong className="text-white">State:</strong>{" "}
+                {agentReadiness.agentsJson.state}
+              </div>
+              <div>
+                <strong className="text-white">Score weight:</strong>{" "}
+                Unweighted (0%)
+              </div>
+            </div>
+          </div>
+
+          {agentReadiness.findings.length > 0 && (
+            <ul className="list-disc pl-5 text-[12px] text-[#D1D5DB] space-y-1">
+              {agentReadiness.findings.map((finding) => (
+                <li key={finding}>{finding}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   );
 }

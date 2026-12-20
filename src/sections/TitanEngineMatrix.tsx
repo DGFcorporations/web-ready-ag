@@ -330,7 +330,10 @@ export default function TitanEngineMatrix({ compact = false }: TitanEngineMatrix
         </div>
 
           {activeTab === "enterprise" && auditResult.enterpriseAudit && (
-            <EnterpriseAuditTab enterpriseAudit={auditResult.enterpriseAudit} />
+            <EnterpriseAuditTab
+              enterpriseAudit={auditResult.enterpriseAudit}
+              agentReadiness={auditResult.agentReadiness}
+            />
           )}
 
           {activeTab === "pipeline" && (
