@@ -1,0 +1,182 @@
+import { z } from "zod";
+import { TRPCError } from "@trpc/server";
+import { createRouter, publicQuery } from "../middleware";
+import { validatePublicAuditUrl, MAX_HTML_BYTES, MAX_ROBOTS_BYTES } from "../lib/url-guard";
+import {
+  AuditError,
+  CLASSIC_AUDIT_CHECK_COUNT,
+  auditHtmlOffline,
+  runSeoAudit,
+} from "../lib/seo-audit";
+import { CATEGORIES, GRADE_THRESHOLDS } from "../lib/seo-audit/grades";
+import { compareReports } from "../lib/seo-audit/compare";
+import type { AuditReport } from "../lib/seo-audit/types";
+
+const MAX_URL_LENGTH = 2048;
+
+const categoryIdSchema = z.enum([
+  "onpage",
+  "links",
+  "usability",
+  "performance",
+  "social",
+  "security",
+  "ai",
+]);
+
+const reportShape = z.object({
+  id: z.string().min(1).max(200),
+  version: z.literal(1),
+  url: z.string().min(1).max(MAX_URL_LENGTH),
+  finalUrl: z.string().min(1).max(MAX_URL_LENGTH),
+  domain: z.string().min(1).max(255),
+  createdAt: z.string().min(1),
+  durationMs: z.number().min(0),
+  score: z.number().min(0).max(100),
+  grade: z.string().min(1).max(4),
+  categories: z.array(
+    z.object({
+      id: categoryIdSchema,
+      name: z.string(),
+      score: z.number().min(0).max(100),
+      grade: z.string(),
+      counts: z.object({
+        pass: z.number().int().min(0),
+        warn: z.number().int().min(0),
+        fail: z.number().int().min(0),
+        info: z.number().int().min(0),
+      }),
+    }),
+  ),
+  checks: z
+    .array(
+      z.object({
+        id: z.string(),
+        category: categoryIdSchema,
+        title: z.string(),
+        status: z.enum(["pass", "warn", "fail", "info"]),
+        weight: z.number().min(0),
+        priority: z.enum(["high", "medium", "low"]),
+        summary: z.string(),
+        recommendation: z.string().optional(),
+      }),
+    )
+    .max(200),
+  overview: z.object({
+    title: z.string(),
+    description: z.string(),
+    statusCode: z.number(),
+    responseTimeMs: z.number(),
+    loadTimeMs: z.number(),
+    pageSizeBytes: z.number(),
+    htmlBytes: z.number(),
+    requests: z.number(),
+    wordCount: z.number(),
+    technologies: z.array(z.unknown()),
+    topKeywords: z.array(z.unknown()),
+  }),
+  source: z.enum(["web", "embed", "api", "cli", "monitor", "mcp"]),
+});
+
+const auditReportInput = z.custom<AuditReport>(
+  (value) => reportShape.safeParse(value).success,
+  { message: "Invalid audit report." },
+);
+
+function toTrpcError(err: unknown): TRPCError {
+  if (err instanceof TRPCError) return err;
+  if (err instanceof AuditError) {
+    const code =
+      err.code === "timeout"
+        ? "TIMEOUT"
+        : err.code === "invalid_url" ||
+            err.code === "protocol" ||
+            err.code === "private_host" ||
+            err.code === "blocked" ||
+            err.code === "http_error" ||
+            err.code === "not_html" ||
+            err.code === "redirects"
+          ? "BAD_REQUEST"
+          : "BAD_GATEWAY";
+
+    return new TRPCError({ code, message: err.message });
+  }
+  return new TRPCError({
+    code: "INTERNAL_SERVER_ERROR",
+    message: err instanceof Error ? err.message : "Classic audit failed.",
+  });
+}
+
+export const seoAuditRouter = createRouter({
+  getSpec: publicQuery.query(() => {
+    return {
+      name: "Classic SEO Audit",
+      checkCount: CLASSIC_AUDIT_CHECK_COUNT,
+      weightsTotal: CATEGORIES.reduce((total, category) => total + category.weight, 0),
+      categories: CATEGORIES,
+      gradeThresholds: GRADE_THRESHOLDS,
+    };
+  }),
+
+  runLive: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        pagespeed: z.boolean().optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok || !validation.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      try {
+        const apiKey = process.env.PAGESPEED_API_KEY;
+
+        return await runSeoAudit(validation.url.href, {
+          pagespeed: {
+            enabled: input.pagespeed ?? Boolean(apiKey),
+            apiKey,
+          },
+          source: "api",
+        });
+      } catch (err) {
+        throw toTrpcError(err);
+      }
+    }),
+
+  auditHtml: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        html: z.string().max(MAX_HTML_BYTES),
+        headers: z.record(z.string(), z.string()).optional(),
+        statusCode: z.number().int().min(100).max(599).optional(),
+        ttfbMs: z.number().min(0).max(60_000).optional(),
+        robotsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        hasLlmsTxt: z.boolean().optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      try {
+        return auditHtmlOffline(input);
+      } catch (err) {
+        throw toTrpcError(err);
+      }
+    }),
+
+  compare: publicQuery
+    .input(
+      z.object({
+        first: auditReportInput,
+        second: auditReportInput,
+        inTimeOrder: z.boolean().optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      return compareReports(input.first, input.second, { inTimeOrder: input.inTimeOrder });
+    }),
+});

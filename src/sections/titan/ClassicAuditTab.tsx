@@ -1,0 +1,280 @@
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
+import { trpc } from "@/providers/trpc";
+import type { AuditReport, CategoryResult, CheckResult } from "../../../api/lib/seo-audit/types";
+import {
+  CATEGORIES,
+  PRIORITY_LABEL,
+  STATUS_LABEL,
+  toneFor,
+} from "../../../api/lib/seo-audit/grades";
+import { recommendations } from "../../../api/lib/seo-audit/scoring";
+import { CLASSIC_AUDIT_CHECK_COUNT } from "../../../api/lib/seo-audit/catalog";
+
+const STATUS_STYLE: Record<CheckResult["status"], string> = {
+  pass: "text-[#22C55E] border-[#22C55E]/40 bg-[#22C55E]/10",
+  warn: "text-[#C8A45C] border-[#C8A45C]/40 bg-[#C8A45C]/10",
+  fail: "text-[#EF4444] border-[#EF4444]/40 bg-[#EF4444]/10",
+  info: "text-[#8A8A8A] border-[#2A2A2A] bg-[#0A0A0A]",
+};
+
+const TONE_GRADE_STYLE = {
+  pass: "text-[#22C55E] border-[#22C55E]/40 bg-[#22C55E]/10",
+  warn: "text-[#C8A45C] border-[#C8A45C]/40 bg-[#C8A45C]/10",
+  fail: "text-[#EF4444] border-[#EF4444]/40 bg-[#EF4444]/10",
+} as const;
+
+function gradeStyle(score: number): string {
+  const tone = toneFor(score);
+  return TONE_GRADE_STYLE[tone === "fail" ? "fail" : tone === "warn" ? "warn" : "pass"];
+}
+
+function CategoryCard({ category }: { category: CategoryResult }) {
+  const spec = CATEGORIES.find((c) => c.id === category.id);
+  return (
+    <div className="bg-[#0A0A0A] border border-[#2A2A2A] p-4">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#C8A45C]">
+          {category.name}
+        </span>
+        <span
+          className={`font-mono text-[11px] px-2 py-0.5 border ${gradeStyle(category.score)}`}
+        >
+          {category.score}/100 · {category.grade}
+        </span>
+      </div>
+      <div className="text-[#8A8A8A] text-[12px]">
+        Weight {spec?.weight ?? 0}% of the overall score
+      </div>
+      <div className="font-mono text-[11px] text-[#D1D5DB] mt-2">
+        {category.counts.pass} pass · {category.counts.warn} warn · {category.counts.fail} fail ·{" "}
+        {category.counts.info} info
+      </div>
+    </div>
+  );
+}
+
+function CheckRow({ check }: { check: CheckResult }) {
+  return (
+    <li className="border border-[#2A2A2A] bg-[#0A0A0A] p-3 space-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-white text-[13px] font-semibold">{check.title}</span>
+        <span
+          className={`font-mono text-[10px] uppercase px-2 py-0.5 border ${STATUS_STYLE[check.status]}`}
+        >
+          {STATUS_LABEL[check.status]}
+        </span>
+      </div>
+      <p className="text-[#B0B0B0] text-[12px]">{check.summary}</p>
+      {check.recommendation && (
+        <p className="text-[#8A8A8A] text-[12px]">
+          <span className="text-[#C8A45C]">Fix:</span> {check.recommendation}
+        </p>
+      )}
+    </li>
+  );
+}
+
+export interface ClassicAuditTabProps {
+  initialUrl?: string;
+}
+
+export default function ClassicAuditTab({
+  initialUrl = "https://example.com/",
+}: ClassicAuditTabProps) {
+  const [url, setUrl] = useState(initialUrl);
+  const [report, setReport] = useState<AuditReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const auditMutation = trpc.seoAudit.runLive.useMutation();
+
+  const handleRunAudit = async () => {
+    setError(null);
+    try {
+      const result = await auditMutation.mutateAsync({ url });
+      setReport(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Classic audit failed.");
+    }
+  };
+
+  const topFixes = report ? recommendations(report.checks).slice(0, 8) : [];
+
+  return (
+    <div className="space-y-6 mb-10">
+      <div className="bg-[#141414] border border-[#2A2A2A] p-6">
+        <div className="mb-6">
+          <h3 className="text-white text-[20px] font-bold">Classic 74-Check SEO Audit</h3>
+          <p className="text-[#8A8A8A] text-[13px] mt-1">
+            Separate from the Titan score. Uses seven weighted categories and an A+ to F grade, with
+            ranked fixes.
+          </p>
+        </div>
+        <label
+          htmlFor="classic-audit-url-input"
+          className="block font-mono text-[11px] text-[#8A8A8A] uppercase mb-2"
+        >
+          Public Target Website URL
+        </label>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <input
+            id="classic-audit-url-input"
+            type="text"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://example.com"
+            className="flex-1 bg-[#0A0A0A] border border-[#2A2A2A] text-white px-4 py-3 font-mono text-[13px] focus:outline-none focus:border-[#C8A45C]"
+          />
+          <button
+            type="button"
+            disabled={auditMutation.isPending}
+            onClick={handleRunAudit}
+            className="bg-[#C8A45C] text-[#0A0A0A] font-semibold text-[13px] px-6 py-3 hover:bg-[#D4BC7E] transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {auditMutation.isPending ? (
+              <>
+                <Loader2 size={15} className="animate-spin" /> Running Classic Audit...
+              </>
+            ) : (
+              "Run Classic 74-Check Audit"
+            )}
+          </button>
+        </div>
+        {error && (
+          <div
+            role="alert"
+            className="mt-4 p-4 bg-[#EF4444]/10 border border-[#EF4444]/40 text-[#EF4444] font-mono text-[12px]"
+          >
+            Audit Error: {error}
+          </div>
+        )}
+      </div>
+
+      {report && (
+        <>
+          <div className="bg-[#141414] border border-[#2A2A2A] p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#8A8A8A]">
+                  Classic SEO Score
+                </div>
+                <div className="text-white text-[15px] font-semibold mt-1 break-all">
+                  {report.overview.title || report.finalUrl}
+                </div>
+                <div className="font-mono text-[12px] text-[#8A8A8A] break-all">
+                  {report.finalUrl}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="text-right font-mono text-[11px] text-[#8A8A8A]">
+                  <div>HTTP {report.overview.statusCode}</div>
+                  <div>TTFB {report.overview.responseTimeMs} ms</div>
+                  <div>{report.overview.wordCount} words</div>
+                </div>
+                <div
+                  className={`px-4 py-2 border font-mono text-[28px] font-black ${gradeStyle(report.score)}`}
+                >
+                  {report.grade}
+                  <span className="text-[13px] font-normal ml-2">{report.score}/100</span>
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 font-mono text-[12px]">
+              <div className="bg-[#0A0A0A] border border-[#2A2A2A] p-3">
+                <div className="text-[#8A8A8A] text-[10px] uppercase">Checks</div>
+                <div className="text-white font-bold mt-1">
+                  {report.checks.length} of {CLASSIC_AUDIT_CHECK_COUNT}
+                </div>
+              </div>
+              <div className="bg-[#0A0A0A] border border-[#2A2A2A] p-3">
+                <div className="text-[#8A8A8A] text-[10px] uppercase">Categories</div>
+                <div className="text-white font-bold mt-1">{report.categories.length}</div>
+              </div>
+              <div className="bg-[#0A0A0A] border border-[#2A2A2A] p-3">
+                <div className="text-[#8A8A8A] text-[10px] uppercase">Requests</div>
+                <div className="text-white font-bold mt-1">{report.overview.requests}</div>
+              </div>
+              <div className="bg-[#0A0A0A] border border-[#2A2A2A] p-3">
+                <div className="text-[#8A8A8A] text-[10px] uppercase">Score weight</div>
+                <div className="text-white font-bold mt-1">Independent</div>
+              </div>
+            </div>
+            {report.checks.length < CLASSIC_AUDIT_CHECK_COUNT && (
+              <p className="mt-4 font-mono text-[11px] text-[#8A8A8A]">
+                {CLASSIC_AUDIT_CHECK_COUNT - report.checks.length} PageSpeed checks were skipped.
+                Add or check PAGESPEED_API_KEY on the server to run all{" "}
+                {CLASSIC_AUDIT_CHECK_COUNT} checks.
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {report.categories.map((category) => (
+              <CategoryCard key={category.id} category={category} />
+            ))}
+          </div>
+
+          {topFixes.length > 0 && (
+            <div className="bg-[#141414] border border-[#2A2A2A] p-5">
+              <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C] mb-3">
+                Ranked Fixes
+              </h4>
+              <ol className="space-y-2">
+                {topFixes.map((check) => (
+                  <li
+                    key={check.id}
+                    className="border border-[#2A2A2A] bg-[#0A0A0A] p-3 text-[12px]"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[10px] uppercase text-[#C8A45C]">
+                        {PRIORITY_LABEL[check.priority]}
+                      </span>
+                      <span className="text-white font-semibold">{check.title}</span>
+                      <span
+                        className={`font-mono text-[10px] uppercase px-2 py-0.5 border ${STATUS_STYLE[check.status]}`}
+                      >
+                        {STATUS_LABEL[check.status]}
+                      </span>
+                    </div>
+                    <p className="text-[#B0B0B0] mt-1">{check.summary}</p>
+                    {check.recommendation && (
+                      <p className="text-[#8A8A8A] mt-1">{check.recommendation}</p>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          <div
+            role="region"
+            aria-label="Classic audit checks"
+            className="bg-[#141414] border border-[#2A2A2A] p-5 space-y-5"
+          >
+            <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C]">
+              All Classic Checks by Category
+            </h4>
+            {CATEGORIES.map((category) => {
+              const checks = report.checks.filter((c) => c.category === category.id);
+              if (!checks.length) return null;
+              return (
+                <section key={category.id}>
+                  <h5 className="text-white text-[14px] font-semibold mb-2">
+                    {category.name}{" "}
+                    <span className="font-mono text-[11px] text-[#8A8A8A]">
+                      ({checks.length} checks · {category.weight}%)
+                    </span>
+                  </h5>
+                  <ul className="space-y-2">
+                    {checks.map((check) => (
+                      <CheckRow key={check.id} check={check} />
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

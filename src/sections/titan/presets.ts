@@ -7,7 +7,7 @@ import {
   type TitanArtifactBundle,
 } from "../../../api/lib/artifact-generator";
 
-export type WorkbenchTab = "pipeline" | "auditor" | "generator" | "enterprise";
+export type WorkbenchTab = "pipeline" | "auditor" | "generator" | "enterprise" | "classic";
 export type AuditMode = "live" | "raw";
 
 export interface ProbeTelemetry {

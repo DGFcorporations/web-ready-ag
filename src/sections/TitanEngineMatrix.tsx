@@ -20,6 +20,7 @@ import {
 } from "../../api/lib/artifact-generator";
 import AuditorTab from "./titan/AuditorTab";
 import EnterpriseAuditTab from "./titan/EnterpriseAuditTab";
+import ClassicAuditTab from "./titan/ClassicAuditTab";
 import GeneratorTab from "./titan/GeneratorTab";
 import PipelineTab from "./titan/PipelineTab";
 import {
@@ -327,6 +328,18 @@ export default function TitanEngineMatrix({ compact = false }: TitanEngineMatrix
           >
             <span className="text-[#C8A45C]" aria-hidden="true">4L</span> 4-Layer Enterprise Audit
           </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === "classic"}
+            onClick={() => setActiveTab("classic")}
+            className={`px-5 py-3 font-mono text-[12px] uppercase tracking-[0.08em] flex items-center gap-2 border-b-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#C8A45C] focus-visible:outline-offset-2 ${
+              activeTab === "classic"
+                ? "border-[#C8A45C] text-white bg-[#141414]"
+                : "border-transparent text-[#8A8A8A] hover:text-white"
+            }`}
+          >
+            <span className="text-[#C8A45C]" aria-hidden="true">74</span> Classic 74-Check Audit
+          </button>
         </div>
 
           {activeTab === "enterprise" && auditResult.enterpriseAudit && (
@@ -335,6 +348,8 @@ export default function TitanEngineMatrix({ compact = false }: TitanEngineMatrix
               agentReadiness={auditResult.agentReadiness}
             />
           )}
+
+          {activeTab === "classic" && <ClassicAuditTab />}
 
           {activeTab === "pipeline" && (
             <PipelineTab
