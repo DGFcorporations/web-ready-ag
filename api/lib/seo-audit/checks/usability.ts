@@ -447,7 +447,7 @@ function labelsCheck(ctx: AuditContext): CheckResult {
         $el.attr("aria-labelledby") ||
         $el.attr("title")?.trim() ||
         $el.closest("label").length ||
-        (id && $(`label[for="${id.replace(/"/g, '\\"')}"]`).length),
+        (id && $("label[for]").filter((_, label) => $(label).attr("for") === id).length > 0),
     );
   };
   let fields = 0;

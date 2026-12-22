@@ -680,10 +680,28 @@ function friendlyUrlCheck(ctx: AuditContext): CheckResult {
   return check({ ...base, status: "pass", summary: "The URL is short and readable." });
 }
 
+function hasHtmlDoctype(html: string): boolean {
+  let i = html.startsWith("\uFEFF") ? 1 : 0;
+  const len = html.length;
+  while (i < len) {
+    const ch = html.charCodeAt(i);
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 12) {
+      i++;
+      continue;
+    }
+    if (html.startsWith("<!--", i)) {
+      const end = html.indexOf("-->", i + 4);
+      if (end === -1) return false;
+      i = end + 3;
+      continue;
+    }
+    return html.slice(i, i + 14).toLowerCase() === "<!doctype html";
+  }
+  return false;
+}
+
 function doctypeCheck(ctx: AuditContext): CheckResult {
-  const hasDoctype = /^\s*(<!--[\s\S]*?-->\s*)*<!doctype html/i.test(
-    ctx.html.replace(/^\uFEFF/, ""),
-  );
+  const hasDoctype = hasHtmlDoctype(ctx.html);
   const hasCharset =
     ctx.$("meta[charset]").length > 0 ||
     ctx.$('meta[http-equiv="content-type" i]').length > 0 ||

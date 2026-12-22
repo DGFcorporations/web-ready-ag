@@ -56,16 +56,36 @@ export function newId(): string {
   return randomBytes(9).toString("base64url");
 }
 
+function runCheckGroup(category: CheckResult["category"], run: () => CheckResult[]): CheckResult[] {
+  try {
+    return run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return [
+      {
+        id: `${category}-error`,
+        category,
+        title: `${category} checks error`,
+        status: "fail",
+        weight: 1,
+        priority: "high",
+        summary: `Check group failed: ${message}`,
+        recommendation: "Inspect the page HTML for malformed markup that caused a parser error.",
+      },
+    ];
+  }
+}
+
 /** Runs every classic check against a prepared audit context. */
 export function allSeoAuditChecks(ctx: AuditContext): CheckResult[] {
   return [
-    ...onPageChecks(ctx),
-    ...linkChecks(ctx),
-    ...usabilityChecks(ctx),
-    ...performanceChecks(ctx),
-    ...socialChecks(ctx),
-    ...securityChecks(ctx),
-    ...aiChecks(ctx),
+    ...runCheckGroup("onpage", () => onPageChecks(ctx)),
+    ...runCheckGroup("links", () => linkChecks(ctx)),
+    ...runCheckGroup("usability", () => usabilityChecks(ctx)),
+    ...runCheckGroup("performance", () => performanceChecks(ctx)),
+    ...runCheckGroup("social", () => socialChecks(ctx)),
+    ...runCheckGroup("security", () => securityChecks(ctx)),
+    ...runCheckGroup("ai", () => aiChecks(ctx)),
   ];
 }
 

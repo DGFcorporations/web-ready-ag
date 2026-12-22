@@ -14,12 +14,17 @@ export interface RobotsTxt {
   sitemaps: string[];
 }
 
+const MAX_ROBOTS_RULES = 2000;
+const MAX_REGEX_CACHE = 4096;
+const regexCache = new Map<string, RegExp>();
+
 /** Parses robots.txt into groups of user agents and their allow/disallow rules. */
 export function parseRobots(raw: string): RobotsTxt {
   const groups: RobotsGroup[] = [];
   const sitemaps: string[] = [];
   let current: RobotsGroup | null = null;
   let lastWasAgent = false;
+  let totalRules = 0;
 
   for (const line of raw.split(/\r?\n/)) {
     const clean = line.replace(/#.*$/, "").trim();
@@ -41,7 +46,10 @@ export function parseRobots(raw: string): RobotsTxt {
     if (key === "sitemap") sitemaps.push(value);
     // An empty Disallow allows everything, so it adds no rule.
     else if ((key === "allow" || key === "disallow") && current && value) {
-      current.rules.push({ allow: key === "allow", path: value });
+      if (totalRules < MAX_ROBOTS_RULES) {
+        current.rules.push({ allow: key === "allow", path: value });
+        totalRules++;
+      }
     }
   }
 
@@ -49,13 +57,18 @@ export function parseRobots(raw: string): RobotsTxt {
 }
 
 function patternToRegex(path: string): RegExp {
+  const cached = regexCache.get(path);
+  if (cached) return cached;
   const anchored = path.endsWith("$");
   const body = (anchored ? path.slice(0, -1) : path)
     .split("*")
     .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
     .join(".*");
 
-  return new RegExp(`^${body}${anchored ? "$" : ""}`);
+  const re = new RegExp(`^${body}${anchored ? "$" : ""}`);
+  if (regexCache.size >= MAX_REGEX_CACHE) regexCache.clear();
+  regexCache.set(path, re);
+  return re;
 }
 
 function matchesAgent(groupAgent: string, token: string): boolean {
