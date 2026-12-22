@@ -389,3 +389,80 @@ export interface AgentReadinessResult {
   agentsJson: AgentsJsonAuditResult;
   findings: string[];
 }
+
+export interface SiteCrawlOptions {
+  maxPages?: number;
+  maxDepth?: number;
+  concurrency?: number;
+  timeoutBudgetMs?: number;
+  crawlDelayMs?: number;
+  respectRobotsTxt?: boolean;
+  maxChildSitemaps?: number;
+  includeSubpageAudits?: boolean;
+}
+
+export interface CrawledPageSummary {
+  url: string;
+  normalizedPath: string;
+  depth: number;
+  status: number | null;
+  finalUrl: string;
+  redirectHops: number;
+  redirectedOffOrigin: boolean;
+  contentType: string | null;
+  ttfbMs: number;
+  title: string | null;
+  canonicalUrl: string | null;
+  canonicalSelfReferencing: boolean;
+  wordCount: number;
+  jsonLdTypes: string[];
+  internalLinksCount: number;
+  brokenOutboundLinks: string[];
+  truncated: boolean;
+  error?: string;
+}
+
+export interface BrokenInternalLink {
+  sourcePath: string;
+  targetPath: string;
+  status: number | null;
+  error?: string;
+}
+
+export interface DuplicateTitleGroup {
+  title: string;
+  paths: string[];
+}
+
+export interface CanonicalMismatch {
+  path: string;
+  declaredCanonical: string | null;
+  reason: string;
+}
+
+export interface RedirectChainSummary {
+  path: string;
+  hops: number;
+  finalUrl: string;
+  redirectedOffOrigin: boolean;
+}
+
+export type SiteCrawlStatus = "complete" | "partial" | "blocked" | "unreachable";
+
+export type SiteCrawlTruncatedReason =
+  | "rate_limited"
+  | "time_budget_exceeded"
+  | "max_pages_reached";
+
+export interface SiteComparisonRow {
+  origin: string;
+  status: SiteCrawlStatus;
+  overallScore: number;
+  enterpriseScore: number;
+  agentReadinessScore: number | null;
+  pagesCrawled: number;
+  orphanCount: number;
+  brokenLinksCount: number;
+  redirectChainsCount: number;
+  avgTtfbMs: number;
+}
