@@ -1,6 +1,6 @@
 # Subsystem Contract: In-House Multi-Site Crawler
 
-- **Status:** APPROVED (owner 1A, 2A, 3C on 2026-12-22 — Slices 1–3, respect robots.txt by default, no artificial caps)
+- **Status:** IMPLEMENTED (owner 1A, 2A, 3C on 2026-12-22 — Slices 1–3 complete locally; pending independent lead review & qoder-cli final gate)
 - **Owner decision of record:** `1B` (2026-12-20) + `1A, 2A, 3C` (2026-12-22) — build Slices 1–3 of the in-house multi-site crawler with `respectRobotsTxt: true` default and zero artificial caps.
 - **Upstream:** `docs/plans/2026-10-23-web-ag-dominance-platform-contract.md` (7-Layer Titan + Enterprise 4-Layer engine), `docs/architecture/agent-readiness/agent-readiness-layer.md` (Agent-Readiness Layer)
 - **Downstream consumers:** Admin tRPC `enterprise` router, local Node CLI (`scripts/crawl-sites.ts`), optional Dashboard UI tab (Slice 4)
@@ -123,7 +123,7 @@
 - **Automated Verification Commands:** `npm test`, `npm run check`, `npm run lint`, `npm run build` — all exit 0 per slice.
 - **Manual / Live Verification:** Run `scripts/crawl-sites.ts --json` against 2 owned domains; confirm subrequest counts, orphan/broken-link reporting, and clean exit.
 - **Independent Gate:** Non-authoring lead review, then `qoder-cli` final gate; no push without owner decision.
-- **Status:** APPROVED (owner 1A, 2A, 3C on 2026-12-22)
+- **Status:** IMPLEMENTED (owner 1A, 2A, 3C on 2026-12-22)
 
 ## 9. Open Decisions (Resolved 2026-12-22)
 

@@ -28,6 +28,7 @@ import {
   type PromptStage,
 } from "../lib/enterprise";
 import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, probeAndAuditLiveUrl, validatePublicAuditUrl } from "../lib/url-guard";
+import { crawlMultipleSites, crawlSite } from "../lib/site-crawler";
 
 const MAX_URL_LENGTH = 2048;
 
@@ -463,5 +464,71 @@ export const enterpriseRouter = createRouter({
         botProbes,
         verificationJobs: jobs,
       };
+    }),
+
+  crawlSite: adminQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        maxPages: z.number().int().positive().optional(),
+        maxDepth: z.number().int().min(0).optional(),
+        concurrency: z.number().int().positive().optional(),
+        timeoutBudgetMs: z.number().int().positive().optional(),
+        crawlDelayMs: z.number().int().min(0).optional(),
+        respectRobotsTxt: z.boolean().optional(),
+        maxChildSitemaps: z.number().int().min(0).optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      return crawlSite(input.url, {
+        maxPages: input.maxPages,
+        maxDepth: input.maxDepth,
+        concurrency: input.concurrency,
+        timeoutBudgetMs: input.timeoutBudgetMs,
+        crawlDelayMs: input.crawlDelayMs,
+        respectRobotsTxt: input.respectRobotsTxt,
+        maxChildSitemaps: input.maxChildSitemaps,
+      });
+    }),
+
+  crawlSites: adminQuery
+    .input(
+      z.object({
+        urls: z.array(z.string().min(1).max(MAX_URL_LENGTH)).min(1),
+        maxPages: z.number().int().positive().optional(),
+        maxDepth: z.number().int().min(0).optional(),
+        concurrency: z.number().int().positive().optional(),
+        timeoutBudgetMs: z.number().int().positive().optional(),
+        crawlDelayMs: z.number().int().min(0).optional(),
+        respectRobotsTxt: z.boolean().optional(),
+        maxChildSitemaps: z.number().int().min(0).optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      for (const rawUrl of input.urls) {
+        const validation = validatePublicAuditUrl(rawUrl);
+        if (!validation.ok) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: validation.reason || `Blocked URL: ${rawUrl}`,
+          });
+        }
+      }
+      return crawlMultipleSites(input.urls, {
+        maxPages: input.maxPages,
+        maxDepth: input.maxDepth,
+        concurrency: input.concurrency,
+        timeoutBudgetMs: input.timeoutBudgetMs,
+        crawlDelayMs: input.crawlDelayMs,
+        respectRobotsTxt: input.respectRobotsTxt,
+        maxChildSitemaps: input.maxChildSitemaps,
+      });
     }),
 });

@@ -11,6 +11,31 @@ function createPublicCaller() {
   return appRouter.createCaller(ctx);
 }
 
+function createRoleCaller(role: "user" | "admin") {
+  const now = new Date();
+  const ctx: TrpcContext = {
+    req: new Request("https://web-ready.ag/api/trpc"),
+    resHeaders: new Headers(),
+    user: {
+      id: role === "admin" ? 1 : 2,
+      unionId: `local:${role}@web-ready.ag`,
+      name: role === "admin" ? "Admin" : "Member",
+      email: `${role}@web-ready.ag`,
+      passwordHash: "scrypt$32768$8$1$c2FsdA==$aGFzaA==",
+      avatar: null,
+      role,
+      phone: null,
+      businessName: null,
+      location: null,
+      industry: null,
+      createdAt: now,
+      updatedAt: now,
+      lastSignInAt: now,
+    },
+  };
+  return appRouter.createCaller(ctx);
+}
+
 describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
   it("getGovernancePolicy returns separated retrieval vs training bots (training allowed) and telemetry specs", async () => {
     const caller = createPublicCaller();
@@ -76,5 +101,52 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
     expect(report.layers.aeo).toBeDefined();
     expect(report.layers.geo).toBeDefined();
     expect(report.layers.aio).toBeDefined();
+  });
+
+  it("enforces adminQuery auth and SSRF guard on crawlSite and crawlSites with zero artificial caps", async () => {
+    const publicCaller = createPublicCaller();
+    const userCaller = createRoleCaller("user");
+    const adminCaller = createRoleCaller("admin");
+
+    await expect(
+      publicCaller.enterprise.crawlSite({ url: "https://example.com/" }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+    await expect(
+      userCaller.enterprise.crawlSite({ url: "https://example.com/" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    await expect(
+      publicCaller.enterprise.crawlSites({ urls: ["https://example.com/"] }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+    await expect(
+      userCaller.enterprise.crawlSites({ urls: ["https://example.com/"] }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    // Admin caller passes auth and is stopped by SSRF validation on private/loopback URLs
+    await expect(
+      adminCaller.enterprise.crawlSite({
+        url: "http://127.0.0.1:8080/",
+        maxPages: 5000,
+        maxDepth: 50,
+        concurrency: 20,
+        timeoutBudgetMs: 600_000,
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    // Admin caller with > 5 URLs containing private/loopback fails SSRF validation rather than a site-count cap
+    await expect(
+      adminCaller.enterprise.crawlSites({
+        urls: [
+          "https://a.example.com/",
+          "https://b.example.com/",
+          "https://c.example.com/",
+          "https://d.example.com/",
+          "https://e.example.com/",
+          "http://169.254.169.254/latest/meta-data/",
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
