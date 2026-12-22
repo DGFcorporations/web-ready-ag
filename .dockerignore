@@ -1,5 +1,10 @@
 node_modules
 dist
 .git
+.worktrees
+_agent-scratch
+coverage
 *.swp
 *.log
+.env
+.env.*
