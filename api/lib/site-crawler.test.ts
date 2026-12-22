@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  crawlMultipleSites,
   crawlSite,
   extractSitemapIndexChildUrls,
   isCrawlTrapOrAssetUrl,
@@ -242,5 +243,89 @@ describe("In-House Multi-Site Crawler — Slice 1 (Single-Site BFS Engine)", () 
 
   it("rejects private/loopback URLs via SSRF guard", async () => {
     await expect(crawlSite("http://127.0.0.1:8080/")).rejects.toThrow(/blocked|private|loopback|port/i);
+  });
+});
+
+describe("In-House Multi-Site Crawler — Slice 2 (Multi-Site Batch Orchestrator & Rollup)", () => {
+  it("crawls multiple domains without artificial site count caps, isolates per-site failures, and builds comparison rollup", async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (urlStr.startsWith("https://site-a.example.com")) {
+        if (urlStr === "https://site-a.example.com/") {
+          return new Response(
+            `<!doctype html><html><head><title>Site A</title><link rel="canonical" href="https://site-a.example.com/" /></head><body><h1>Site A</h1><a href="/about">About</a></body></html>`,
+            { status: 200, headers: { "content-type": "text/html" } },
+          );
+        }
+        if (urlStr === "https://site-a.example.com/about") {
+          return new Response(
+            `<!doctype html><html><head><title>About A</title><link rel="canonical" href="https://site-a.example.com/about" /></head><body><h1>About A</h1></body></html>`,
+            { status: 200, headers: { "content-type": "text/html" } },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      }
+      if (urlStr.startsWith("https://site-b.example.com")) {
+        return new Response("Access Denied", { status: 403 });
+      }
+      if (urlStr.startsWith("https://site-c.example.com")) {
+        if (urlStr === "https://site-c.example.com/") {
+          return new Response(
+            `<!doctype html><html><head><title>Site C</title><link rel="canonical" href="https://site-c.example.com/" /></head><body><h1>Site C</h1><a href="/dead">Dead</a></body></html>`,
+            { status: 200, headers: { "content-type": "text/html" } },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const batch = await crawlMultipleSites(
+      [
+        "https://site-a.example.com/",
+        "http://127.0.0.1/blocked-ssrf",
+        "https://site-b.example.com/",
+        "https://site-c.example.com/",
+      ],
+      { fetchImpl: mockFetch, crawlDelayMs: 0 },
+    );
+
+    expect(batch.sitesRequested).toBe(4);
+    expect(batch.sitesCompleted).toBe(2); // site-a and site-c
+    expect(batch.sitesFailed).toBe(2); // 127.0.0.1 SSRF rejected + site-b 403 blocked
+    expect(batch.sites).toHaveLength(4);
+    expect(batch.comparison).toHaveLength(4);
+
+    const rowA = batch.comparison.find((r) => r.origin === "https://site-a.example.com");
+    const rowC = batch.comparison.find((r) => r.origin === "https://site-c.example.com");
+    const rowB = batch.comparison.find((r) => r.origin === "https://site-b.example.com");
+
+    expect(rowA?.status).toBe("complete");
+    expect(rowA?.pagesCrawled).toBe(2);
+    expect(rowA?.brokenLinksCount).toBe(0);
+    expect(rowB?.status).toBe("blocked");
+    expect(rowC?.status).toBe("complete");
+    expect(rowC?.brokenLinksCount).toBe(1);
+    expect(rowA?.overallScore).toBe(batch.sites[0].siteAudit.overallScore);
+  });
+
+  it("handles more than 5 sites in a single batch (proving zero artificial site caps per owner 3C)", async () => {
+    const urls = Array.from({ length: 7 }, (_, idx) => `https://clinic-${idx + 1}.example.com/`);
+    const mockFetch: typeof fetch = async (input) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (urlStr.endsWith("/")) {
+        return new Response(
+          `<!doctype html><html><head><title>${urlStr}</title></head><body><h1>${urlStr}</h1></body></html>`,
+          { status: 200, headers: { "content-type": "text/html" } },
+        );
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const batch = await crawlMultipleSites(urls, { fetchImpl: mockFetch, crawlDelayMs: 0 });
+    expect(batch.sitesRequested).toBe(7);
+    expect(batch.sitesCompleted).toBe(7);
+    expect(batch.sitesFailed).toBe(0);
+    expect(batch.comparison).toHaveLength(7);
   });
 });

@@ -901,3 +901,104 @@ export async function crawlSite(
     siteAudit,
   };
 }
+
+function buildFailedSiteReport(rawUrl: string, errorMessage: string): SiteCrawlReport {
+  const nowIso = new Date().toISOString();
+  let origin = rawUrl;
+  try {
+    origin = new URL(rawUrl).origin;
+  } catch {
+    origin = rawUrl;
+  }
+
+  const siteAudit = auditHtmlAgainstTitanStandard({
+    url: rawUrl,
+    html: "",
+    robotsTxt: "",
+    hasLlmsTxt: false,
+    hasLlmsFullTxt: false,
+    reachable: false,
+    httpStatus: null,
+    wafBlocked: false,
+    probeError: errorMessage,
+  });
+
+  const emptyGraph = buildLinkGraph([{ url: rawUrl, html: "" }], { homepageUrl: rawUrl });
+
+  return {
+    origin,
+    entryUrl: rawUrl,
+    status: "unreachable",
+    startedAt: nowIso,
+    durationMs: 1,
+    pagesCrawled: 0,
+    requestsMade: 0,
+    childSitemapsExpanded: 0,
+    pages: [],
+    linkGraph: emptyGraph,
+    brokenInternalLinks: [],
+    duplicateTitles: [],
+    canonicalMismatches: [],
+    redirectChains: [],
+    siteAudit,
+  };
+}
+
+/**
+ * Multi-site batch crawler orchestrator with per-site error isolation and
+ * cross-site comparison rollup. Uncapped on site count per owner 3C.
+ */
+export async function crawlMultipleSites(
+  urls: string[],
+  options: SiteCrawlRuntimeOptions = {},
+): Promise<MultiSiteCrawlReport> {
+  const startedAtMs = Date.now();
+  const startedAt = new Date(startedAtMs).toISOString();
+
+  const sites: SiteCrawlReport[] = [];
+  let sitesCompleted = 0;
+  let sitesFailed = 0;
+
+  for (const rawUrl of urls) {
+    try {
+      const report = await crawlSite(rawUrl, options);
+      sites.push(report);
+      if (report.status === "complete" || report.status === "partial") {
+        sitesCompleted += 1;
+      } else {
+        sitesFailed += 1;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      sites.push(buildFailedSiteReport(rawUrl, msg));
+      sitesFailed += 1;
+    }
+  }
+
+  const comparison: SiteComparisonRow[] = sites.map((site) => {
+    const ttfbSum = site.pages.reduce((acc, p) => acc + p.ttfbMs, 0);
+    const avgTtfbMs = site.pages.length > 0 ? Math.round(ttfbSum / site.pages.length) : 0;
+    return {
+      origin: site.origin,
+      status: site.status,
+      overallScore: site.siteAudit.overallScore,
+      enterpriseScore: site.siteAudit.enterpriseAudit?.overallScore ?? 0,
+      agentReadinessScore: site.siteAudit.agentReadiness?.score ?? null,
+      pagesCrawled: site.pagesCrawled,
+      orphanCount: site.linkGraph.orphanPages.length,
+      brokenLinksCount: site.brokenInternalLinks.length,
+      redirectChainsCount: site.redirectChains.length,
+      avgTtfbMs,
+    };
+  });
+
+  return {
+    startedAt,
+    durationMs: Math.max(1, Date.now() - startedAtMs),
+    sitesRequested: urls.length,
+    sitesCompleted,
+    sitesFailed,
+    sites,
+    comparison,
+  };
+}
