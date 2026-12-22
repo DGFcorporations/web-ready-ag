@@ -144,3 +144,12 @@ Any file NOT listed here is OUT OF SCOPE during execution. Each slice is one ato
 - **D-1 Branch target — RESOLVED (`2A`):** Build on the current enterprise branch (`enterprise-upgrade/web-ready-ag-dashboard`) carrying the self-owned auth rewrite; reconcile with the sandbox security worktree during final release consolidation.
 - **D-2 Ace parity — RESOLVED (`1A`):** Include slice 5 (`repos/ace`) in this approved execution.
 - **Logout revocation — RESOLVED (`3A`):** Keep server-side logout revocation out of scope for this contract; handle in a dedicated security hardening slice after agent-readiness lands.
+
+## Deterministic ML & Cost
+- Baseline: unmeasured — endpoint/schema validity, crawler success rate, and reviewer minutes per site.
+- ML seam: None — deterministic OpenAPI/agents.json schema checks, endpoint tests, and static generation are sufficient because agent-readiness output is a fixed manifest contract; reopen only if a recommendation-priority ranker is proposed with human-labelled site outcomes.
+- Determinism: Fixed deterministic rules, ordered inputs, explicit tie-break, and versioned rule inputs; no model or learned parameter in this path.
+- Data & eval: Not applicable (no model, no labels); any future seam follows the fleet policy with human labels only, frozen split hash, shadow mode, 95% Wilson interval + n.
+- Cost target & measurement: No new LLM cost; measure build/test minutes and validation failures per 1,000 site builds; abort on invalid manifest or broken endpoint.
+- Fallback: Emit the validated static manifest or fail the check; never invent endpoints or capabilities.
+- Status: off (no ML active in this contract).

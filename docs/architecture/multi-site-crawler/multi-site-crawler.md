@@ -130,3 +130,12 @@
 - **D-1 Implementation Scope:** Slices 1–3 only (backend engine + multi-site rollup + admin API + CLI) vs. Slices 1–4 (also add the Dashboard UI tab now).
 - **D-2 `robots.txt` Default Policy:** `respectRobotsTxt: true` by default (with explicit admin/CLI override for owned staging sites) vs. ignore by default.
 - **D-3 Edge vs. CLI Budget Preset:** Keep API defaults Cloudflare-safe (15 pages/site, 5 sites/batch) with CLI up to 200 pages/site and 25 sites/batch vs. tighter/wider caps.
+
+## Deterministic ML & Cost
+- Baseline: unmeasured — crawl coverage, extraction error rate, p95 run time, and reviewer minutes per 1,000 pages.
+- ML seam: shadow-only pinned local page-type/extraction-quality classifier may rank or flag ambiguous pages after 150 human-labelled pages; deterministic robots/sitemap/allowlist/dedupe rules decide first; no model active.
+- Determinism: Fixed URL canonicalization, ordered crawl frontier, pinned model hash/version, fixed seed, tie-break, canonical input/cache key; deterministic extractor fallback.
+- Data & eval: Human-confirmed page labels only; frozen time-based split hash; shadow leaves emitted facts unchanged 100%; report precision/coverage, abstain rate, 95% Wilson interval + n; at least 150 labelled pages per head.
+- Cost target & measurement: No new LLM cost; measure crawl time and false-extraction rate per 1,000 pages; abort if precision or cost regresses.
+- Fallback: Store only deterministic extracted fields and flag ambiguous pages for human review; never invent content.
+- Status: off (shadow seam only; no model active).
