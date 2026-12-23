@@ -5,22 +5,24 @@ import {
   runEnterpriseParitySuite,
 } from "./parity-suite";
 
-describe("36-Check Enterprise Parity Suite — BigQuery, Semrush, Ahrefs & Cloud/Local LLMs (parity-suite)", () => {
-  it("defines exactly 36 unique enterprise checks across all 4 pillars", () => {
+describe("53-Check Enterprise Parity Suite — BigQuery, Semrush, Ahrefs, Vercel/Cloud & LLMs (parity-suite)", () => {
+  it("defines exactly 53 unique enterprise checks across all 5 pillars", () => {
     const report = runEnterpriseParitySuite({
       url: "https://example.com/",
       html: "<!doctype html><html lang='en'><head><title>Example</title></head><body><main><h1>Example</h1><p>Short text.</p></main></body></html>",
     });
 
-    expect(ENTERPRISE_PARITY_CHECK_COUNT).toBe(36);
-    expect(report.checks).toHaveLength(36);
-    expect(new Set(report.checks.map((c) => c.id)).size).toBe(36);
+    expect(ENTERPRISE_PARITY_CHECK_COUNT).toBe(53);
+    expect(report.checks).toHaveLength(53);
+    expect(new Set(report.checks.map((c) => c.id)).size).toBe(53);
     expect(Object.keys(report.pillars).sort()).toEqual([
       "bigqueryWarehouse",
+      "cloudVercelEdge",
       "crawlEquity",
       "llmAgentIngestion",
       "schemaIntegrity",
     ]);
+    expect(report.cleanMarkdown.fullMarkdown).toContain("# Example");
   });
 
   it("computes deterministic Internal PageRank power iteration and detects equity sinks and non-indexable inlinks", () => {

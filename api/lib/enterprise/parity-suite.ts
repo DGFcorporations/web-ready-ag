@@ -25,16 +25,23 @@ import {
   type ParityPillarId,
 } from "./deterministic-ml";
 import { validateJsonLdKnowledgeGraph } from "./json-ld-graph-validator";
+import { extractCleanMarkdown, type CleanMarkdownResult } from "./markdown-extractor";
 import type { WellKnownFetch } from "./types";
 
-export const ENTERPRISE_PARITY_CHECK_COUNT = 36;
+export const ENTERPRISE_PARITY_CHECK_COUNT = 53;
 
 export type ParityCheckStatus = "pass" | "warn" | "fail" | "not_applicable";
 
 export interface EnterpriseParityCheck {
   id: string;
   pillar: ParityPillarId;
-  benchmarkSource: "ahrefs" | "semrush" | "bigquery" | "cloud_local_llm" | "schema_org";
+  benchmarkSource:
+    | "ahrefs"
+    | "semrush"
+    | "bigquery"
+    | "cloud_local_llm"
+    | "schema_org"
+    | "vercel_cloud";
   title: string;
   status: ParityCheckStatus;
   severity: "error" | "warning" | "notice";
@@ -126,6 +133,7 @@ export interface EnterpriseParityInput {
   gscRows?: GscUrlImpressionRow[];
   cruxMetrics?: CruxOriginMetrics;
   aiReferrals?: AiReferralRecord[];
+  ttfbMs?: number;
   mlMode?: MlExecutionMode;
 }
 
@@ -141,6 +149,7 @@ export interface EnterpriseParityReport {
   hreflangMatrix: HreflangClusterAudit;
   bigquery: BigQueryWarehouseReport;
   localLlmIngestion: LocalLlmIngestionProfile;
+  cleanMarkdown: CleanMarkdownResult;
   mlDecision: MlPipelineDecisionRecord;
 }
 
@@ -1599,12 +1608,363 @@ export function runEnterpriseParitySuite(
     }),
   );
 
+  // ─── PILLAR 5: Vercel, Cloudflare, Cloud Edge Metrics & Clean Agent Markdown (17 checks) ───
+  const cleanMarkdown = extractCleanMarkdown({
+    url: input.url,
+    html: input.html,
+  });
+
+  const edgeCacheHdr =
+    getHeader(input.headers, "x-vercel-cache") ||
+    getHeader(input.headers, "cf-cache-status") ||
+    getHeader(input.headers, "x-cache") ||
+    getHeader(input.headers, "age") ||
+    "";
+  const hasHeadersInput = Boolean(input.headers && Object.keys(input.headers).length > 0);
+  const edgeCacheHit = /hit|stale|revalidated|^\d+$/i.test(edgeCacheHdr.trim());
+
+  // 37. vercel-edge-cache-status
+  checks.push(
+    makeCheck({
+      id: "vercel-edge-cache-status",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Vercel / Cloudflare Edge CDN cache hit status",
+      status: !hasHeadersInput ? "warn" : edgeCacheHit ? "pass" : "warn",
+      severity: "warning",
+      weight: 2,
+      summary: edgeCacheHdr
+        ? `Edge cache telemetry header detected (${edgeCacheHdr}).`
+        : "No x-vercel-cache, cf-cache-status, x-cache, or Age edge cache header observed.",
+      remediation: "Serve HTML and Markdown via Edge CDN caching (Vercel Edge Network or Cloudflare) with HIT/STALE telemetry.",
+    }),
+  );
+
+  // 38. cloud-server-timing-ttfb
+  const serverTiming = getHeader(input.headers, "server-timing") || "";
+  const ttfbMs = input.ttfbMs;
+  checks.push(
+    makeCheck({
+      id: "cloud-server-timing-ttfb",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Cloud Server-Timing observability & sub-200ms Edge TTFB",
+      status:
+        ttfbMs !== undefined && ttfbMs > 800
+          ? "fail"
+          : (ttfbMs !== undefined && ttfbMs <= 200) || serverTiming.length > 0
+            ? "pass"
+            : "warn",
+      severity: "warning",
+      weight: 2,
+      summary: `Server-Timing=${serverTiming ? "present" : "missing"}, TTFB=${ttfbMs !== undefined ? `${ttfbMs}ms` : "not measured"}.`,
+      remediation: "Emit Server-Timing headers and keep Edge TTFB <= 200ms for instant crawler and agent retrieval.",
+    }),
+  );
+
+  // 39. cloud-http3-alt-svc
+  const altSvc = getHeader(input.headers, "alt-svc") || "";
+  checks.push(
+    makeCheck({
+      id: "cloud-http3-alt-svc",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "HTTP/3 QUIC transport advertisement (Alt-Svc)",
+      status: /h3=/i.test(altSvc) ? "pass" : "warn",
+      severity: "notice",
+      weight: 1,
+      summary: /h3=/i.test(altSvc)
+        ? `HTTP/3 advertised via Alt-Svc (${altSvc.slice(0, 60)}).`
+        : "No HTTP/3 Alt-Svc transport header observed.",
+      remediation: "Enable HTTP/3 (QUIC) on your edge CDN (Cloudflare/Vercel default) to reduce handshake latency.",
+    }),
+  );
+
+  // 40. cloud-compression-negotiation
+  const contentEncoding = (getHeader(input.headers, "content-encoding") || "").toLowerCase();
+  const varyHdr = (getHeader(input.headers, "vary") || "").toLowerCase();
+  checks.push(
+    makeCheck({
+      id: "cloud-compression-negotiation",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Modern wire compression (Brotli / Zstd / Gzip) + Vary negotiation",
+      status:
+        /(?:br|zstd|gzip)/.test(contentEncoding)
+          ? "pass"
+          : varyHdr.includes("accept")
+            ? "pass"
+            : "warn",
+      severity: "warning",
+      weight: 1.5,
+      summary: `Content-Encoding=${contentEncoding || "none"}, Vary=${varyHdr || "none"}.`,
+      remediation: "Enable Brotli (br) or Zstd wire compression with Vary: Accept-Encoding, Accept.",
+    }),
+  );
+
+  // 41. cloud-immutable-asset-caching
+  const ccHdr = (getHeader(input.headers, "cache-control") || "").toLowerCase();
+  const hasSwrOrMaxAge = /stale-while-revalidate|max-age=[1-9]\d*|s-maxage=[1-9]\d*|immutable/.test(ccHdr);
+  checks.push(
+    makeCheck({
+      id: "cloud-immutable-asset-caching",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Edge Cache-Control SWR / s-maxage & immutable asset policy",
+      status: hasSwrOrMaxAge ? "pass" : "warn",
+      severity: "warning",
+      weight: 1.5,
+      summary: ccHdr ? `Cache-Control: ${ccHdr}` : "No Cache-Control directive observed.",
+      remediation: "Set Cache-Control: public, s-maxage=300, stale-while-revalidate=86400 on pages and immutable on hashed assets.",
+    }),
+  );
+
+  // 42. cloud-security-headers-posture
+  const secPresent = [
+    getHeader(input.headers, "strict-transport-security"),
+    getHeader(input.headers, "content-security-policy"),
+    getHeader(input.headers, "x-content-type-options"),
+    getHeader(input.headers, "referrer-policy"),
+    getHeader(input.headers, "permissions-policy"),
+  ].filter(Boolean).length;
+  checks.push(
+    makeCheck({
+      id: "cloud-security-headers-posture",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Cloud edge security header posture (HSTS, CSP, nosniff, Referrer, Permissions)",
+      status: secPresent >= 3 ? "pass" : secPresent >= 1 ? "warn" : "warn",
+      severity: "warning",
+      weight: 1.5,
+      summary: `${secPresent}/5 core cloud edge security headers present.`,
+      remediation: "Serve HSTS, CSP, X-Content-Type-Options: nosniff, Referrer-Policy, and Permissions-Policy at the edge.",
+    }),
+  );
+
+  // 43. vercel-cwv-inp-hydration-readiness
+  const nextDataMatch = input.html.match(/<script\b[^>]*id=["'](?:__NEXT_DATA__|__NUXT_DATA__)["'][^>]*>([\s\S]*?)<\/script>/i);
+  const hydrationBytes = nextDataMatch ? nextDataMatch[1].length : 0;
+  const headHtml = input.html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)?.[1] ?? "";
+  const syncHeadScripts = (headHtml.match(/<script\b(?![^>]*(?:defer|async|type=["'](?:application\/ld\+json|speculationrules|importmap)["']))[^>]*src=/gi) ?? []).length;
+  checks.push(
+    makeCheck({
+      id: "vercel-cwv-inp-hydration-readiness",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Vercel Core Web Vitals INP & hydration payload budget (<= 128 KB, 0 blocking head scripts)",
+      status:
+        hydrationBytes > 128 * 1024 || syncHeadScripts > 2
+          ? "fail"
+          : syncHeadScripts > 0
+            ? "warn"
+            : "pass",
+      severity: "warning",
+      weight: 2,
+      summary: `Hydration JSON=${Math.round(hydrationBytes / 1024)} KB, synchronous blocking head scripts=${syncHeadScripts}.`,
+      remediation: "Keep serialized hydration JSON <= 128 KB and mark all external scripts defer or async for < 200ms INP.",
+    }),
+  );
+
+  // 44. vercel-speculation-prerender
+  const hasSpeculationOrPreload =
+    /<script\b[^>]*type=["']speculationrules["']/i.test(input.html) ||
+    /<link\b[^>]*rel=["'](?:preconnect|preload|dns-prefetch)["']/i.test(input.html);
+  checks.push(
+    makeCheck({
+      id: "vercel-speculation-prerender",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Speculation Rules prerender & resource preconnect/preload hints",
+      status: hasSpeculationOrPreload ? "pass" : "warn",
+      severity: "notice",
+      weight: 1,
+      summary: hasSpeculationOrPreload
+        ? "Speculation Rules or resource preconnect/preload hints declared."
+        : "No Speculation Rules, preconnect, or preload performance hints detected.",
+      remediation: "Add <link rel=\"preconnect\"> / <link rel=\"preload\"> or Speculation Rules to accelerate LCP and navigation.",
+    }),
+  );
+
+  // 45. cloud-robots-sitemap-autodiscovery
+  const hasRobotsSitemap = /^sitemap:\s*https?:\/\//im.test(input.robotsTxt || "");
+  const linkHdr = getHeader(input.headers, "link") || "";
+  const hasLinkDiscovery = /rel=["']?(?:llms-txt|api-catalog|agent-card|sitemap|alternate)["']?/i.test(linkHdr);
+  checks.push(
+    makeCheck({
+      id: "cloud-robots-sitemap-autodiscovery",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Robots Sitemap directive & HTTP Link machine discovery headers",
+      status: hasRobotsSitemap && hasLinkDiscovery ? "pass" : hasRobotsSitemap || hasLinkDiscovery ? "pass" : "warn",
+      severity: "warning",
+      weight: 1.5,
+      summary: `robots.txt Sitemap directive=${hasRobotsSitemap}, HTTP Link discovery headers=${hasLinkDiscovery}.`,
+      remediation: "Declare Sitemap: in robots.txt and expose HTTP Link headers pointing to /llms.txt, /llms-chunks.jsonl, and /.well-known/agent.json.",
+    }),
+  );
+
+  // 46. cloud-status-and-redirect-hygiene
+  const httpStatus = input.status ?? 200;
+  const isHttpsUrl = input.url.startsWith("https://");
+  checks.push(
+    makeCheck({
+      id: "cloud-status-and-redirect-hygiene",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Clean HTTP 200 HTTPS terminal status & canonical URL hygiene",
+      status: httpStatus >= 400 || !isHttpsUrl ? "fail" : httpStatus >= 300 ? "warn" : "pass",
+      severity: "error",
+      weight: 2,
+      summary: `Terminal HTTP status=${httpStatus}, HTTPS=${isHttpsUrl}.`,
+      remediation: "Serve canonical pages directly with HTTP 200 over HTTPS without multi-hop redirect chains.",
+    }),
+  );
+
+  // 47. cloud-image-modern-formats
+  const imgTags = input.html.match(/<img\b[^>]*>/gi) ?? [];
+  const imgsMissingDims = imgTags.filter((t) => !/\bwidth\s*=/i.test(t) || !/\bheight\s*=/i.test(t)).length;
+  const hasModernImg = imgTags.length === 0 || /<picture\b|\.(?:webp|avif)\b/i.test(input.html);
+  checks.push(
+    makeCheck({
+      id: "cloud-image-modern-formats",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "CLS-safe image width/height dimensions & modern AVIF/WebP delivery",
+      status: imgsMissingDims > 0 ? "warn" : hasModernImg ? "pass" : "warn",
+      severity: "notice",
+      weight: 1,
+      summary: `${imgTags.length} <img> tag(s), ${imgsMissingDims} missing explicit width/height, modern AVIF/WebP=${hasModernImg}.`,
+      remediation: "Set explicit width/height attributes on all images and serve AVIF/WebP via CDN image optimization to hold CLS <= 0.1.",
+    }),
+  );
+
+  // 48. cloud-font-display-swap
+  const hasExternalFonts = /fonts\.googleapis\.com|@font-face/i.test(input.html);
+  const hasFontSwap = !hasExternalFonts || /display=swap|font-display\s*:\s*(?:swap|optional)/i.test(input.html);
+  checks.push(
+    makeCheck({
+      id: "cloud-font-display-swap",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Zero-FOIT font loading (font-display: swap / system font stack)",
+      status: hasFontSwap ? "pass" : "warn",
+      severity: "notice",
+      weight: 1,
+      summary: hasExternalFonts
+        ? `External fonts detected; font-display: swap=${hasFontSwap}.`
+        : "System or non-blocking font stack detected (zero FOIT delay).",
+      remediation: "Append display=swap to webfont requests or use font-display: swap so text paints immediately.",
+    }),
+  );
+
+  // 49. agent-clean-markdown-extractability
+  const mdCleanNoLeak =
+    !/<script|<style/i.test(cleanMarkdown.markdownBody) && cleanMarkdown.markdownBody.length >= 60;
+  checks.push(
+    makeCheck({
+      id: "agent-clean-markdown-extractability",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "cloud_local_llm",
+      title: "Deterministic HTML-to-Clean-Markdown extraction & heading sequence integrity",
+      status:
+        mdCleanNoLeak && cleanMarkdown.metrics.headingHierarchyValid
+          ? "pass"
+          : mdCleanNoLeak
+            ? "warn"
+            : "fail",
+      severity: "error",
+      weight: 2.5,
+      summary: `Extracted ${cleanMarkdown.metrics.wordCount} words (${cleanMarkdown.metrics.markdownTokenEstimate} tokens, ${cleanMarkdown.metrics.tokenSavingsPct}% token savings, headingHierarchyValid=${cleanMarkdown.metrics.headingHierarchyValid}).`,
+      remediation: "Keep semantic H1 -> H2 -> H3 landmarks inside <main> so agents extract clean Markdown with >= 70% token savings.",
+    }),
+  );
+
+  // 50. agent-markdown-frontmatter-completeness
+  const fmComplete =
+    Boolean(cleanMarkdown.title) &&
+    Boolean(cleanMarkdown.canonicalUrl) &&
+    Boolean(cleanMarkdown.description) &&
+    Boolean(cleanMarkdown.metrics.contentSha256);
+  checks.push(
+    makeCheck({
+      id: "agent-markdown-frontmatter-completeness",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "cloud_local_llm",
+      title: "Deterministic Markdown YAML frontmatter & SHA-256 content fingerprint",
+      status: fmComplete ? "pass" : "warn",
+      severity: "warning",
+      weight: 1.5,
+      summary: fmComplete
+        ? `Complete YAML frontmatter generated with SHA-256 ${cleanMarkdown.metrics.contentSha256.slice(0, 12)}...`
+        : "Missing title or meta description prevents complete deterministic Markdown frontmatter.",
+      remediation: "Ensure every indexable page declares <title>, <meta name=\"description\">, and <link rel=\"canonical\">.",
+    }),
+  );
+
+  // 51. agent-markdown-table-preservation
+  const htmlHasTable = /<table\b/i.test(input.html);
+  const mdHasPipeTable = /\| --- \|/.test(cleanMarkdown.markdownBody);
+  checks.push(
+    makeCheck({
+      id: "agent-markdown-table-preservation",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "cloud_local_llm",
+      title: "GitHub-Flavored Markdown pipe-table preservation for spec & pricing matrices",
+      status: mdHasPipeTable ? "pass" : htmlHasTable ? "warn" : "warn",
+      severity: "notice",
+      weight: 1.5,
+      summary: mdHasPipeTable
+        ? `${cleanMarkdown.metrics.tableCount} HTML table(s) preserved cleanly as GFM pipe tables.`
+        : "No structured HTML data table converted to Markdown pipe table.",
+      remediation: "Author key specifications, service comparisons, or pricing inside semantic <table> elements for lossless GFM conversion.",
+    }),
+  );
+
+  // 52. agent-mcp-discovery-readiness
+  const hasMcpOrAgentProtocol =
+    Boolean(input.agentCardJson && input.agentCardJson.status === 200) ||
+    Boolean(input.apiCatalog && input.apiCatalog.status === 200) ||
+    /rel=["']api-catalog["']|modelContext|toolname=/i.test(input.html);
+  checks.push(
+    makeCheck({
+      id: "agent-mcp-discovery-readiness",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Autonomous Agent MCP / A2A Card / RFC 9727 API Catalog discovery",
+      status: hasMcpOrAgentProtocol ? "pass" : "warn",
+      severity: "warning",
+      weight: 2,
+      summary: hasMcpOrAgentProtocol
+        ? "Machine-readable agent discovery protocol (A2A Card, RFC 9727 catalog, or WebMCP) detected."
+        : "No /.well-known/agent.json, /.well-known/api-catalog, or WebMCP tool declaration detected.",
+      remediation: "Publish /.well-known/agent.json, /.well-known/api-catalog, and WebMCP tool bindings so AI agents discover verified actions.",
+    }),
+  );
+
+  // 53. cloud-indexnow-instant-indexing
+  const sitemapHasLastmod = /<lastmod>\s*\d{4}-\d{2}-\d{2}/i.test(input.sitemapXml || "");
+  const pageHasIsoTime = /<time\b[^>]*datetime=["']\d{4}-\d{2}-\d{2}/i.test(input.html);
+  checks.push(
+    makeCheck({
+      id: "cloud-indexnow-instant-indexing",
+      pillar: "cloudVercelEdge",
+      benchmarkSource: "vercel_cloud",
+      title: "Sitemap ISO lastmod freshness & IndexNow instant re-indexing readiness",
+      status: sitemapHasLastmod && pageHasIsoTime ? "pass" : sitemapHasLastmod || pageHasIsoTime ? "warn" : "warn",
+      severity: "notice",
+      weight: 1.5,
+      summary: `Sitemap <lastmod> ISO date=${sitemapHasLastmod}, page <time datetime>=${pageHasIsoTime}.`,
+      remediation: "Emit ISO-8601 <lastmod> timestamps in XML sitemaps, <time datetime> in DOM, and ping IndexNow on publish.",
+    }),
+  );
+
   // ─── Pillar & Overall Score Rollups + Deterministic ML Pipeline ──────────
   const pillarMeta: Array<{ id: ParityPillarId; name: string }> = [
     { id: "crawlEquity", name: "Ahrefs & Semrush Crawl, PageRank & International" },
     { id: "bigqueryWarehouse", name: "BigQuery GSC, CrUX & GA4 AI Attribution" },
     { id: "llmAgentIngestion", name: "Cloud LLM, Agent Protocol & Local LLM Ingestion" },
     { id: "schemaIntegrity", name: "Schema.org OWL Purity & Rich-Result Eligibility" },
+    { id: "cloudVercelEdge", name: "Vercel, Cloudflare, Cloud Edge Metrics & Agent Markdown" },
   ];
 
   const pillars = {} as Record<ParityPillarId, PillarScoreSummary>;
@@ -1668,6 +2028,7 @@ export function runEnterpriseParitySuite(
     hreflangMatrix,
     bigquery,
     localLlmIngestion,
+    cleanMarkdown,
     mlDecision,
   };
 }

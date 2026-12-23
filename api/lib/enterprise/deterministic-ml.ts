@@ -30,7 +30,8 @@ export type ParityPillarId =
   | "crawlEquity"
   | "bigqueryWarehouse"
   | "llmAgentIngestion"
-  | "schemaIntegrity";
+  | "schemaIntegrity"
+  | "cloudVercelEdge";
 
 export interface MlCheckCandidate {
   id: string;
@@ -264,6 +265,7 @@ const UPLIFT_WEIGHTS = {
   pillarLlm: 0.8,
   pillarSchema: 0.7,
   pillarBigQuery: 0.55,
+  pillarCloudEdge: 0.72,
   weightNorm: 0.9,
   deficitNorm: 1.1,
 } as const;
@@ -485,9 +487,9 @@ function inferImpactDimension(
   pillar: ParityPillarId,
   checkId: string,
 ): "search" | "cloud_llm" | "local_llm" | "agent_action" {
-  if (/local-context|chunks|token-efficiency/.test(checkId)) return "local_llm";
-  if (/a2a|webmcp|api-catalog|content-signal/.test(checkId)) return "agent_action";
-  if (pillar === "llmAgentIngestion" || pillar === "schemaIntegrity") return "cloud_llm";
+  if (/local-context|chunks|token-efficiency|clean-markdown/.test(checkId)) return "local_llm";
+  if (/a2a|webmcp|api-catalog|content-signal|mcp-discovery/.test(checkId)) return "agent_action";
+  if (pillar === "llmAgentIngestion" || pillar === "schemaIntegrity" || /markdown-/.test(checkId)) return "cloud_llm";
   return "search";
 }
 
@@ -561,6 +563,7 @@ function predictUpliftLogistic(c: MlCheckCandidate): number {
   if (c.pillar === "crawlEquity") z += UPLIFT_WEIGHTS.pillarCrawl;
   else if (c.pillar === "llmAgentIngestion") z += UPLIFT_WEIGHTS.pillarLlm;
   else if (c.pillar === "schemaIntegrity") z += UPLIFT_WEIGHTS.pillarSchema;
+  else if (c.pillar === "cloudVercelEdge") z += UPLIFT_WEIGHTS.pillarCloudEdge;
   else z += UPLIFT_WEIGHTS.pillarBigQuery;
 
   z += UPLIFT_WEIGHTS.weightNorm * Math.min(1, c.weight / 3);
