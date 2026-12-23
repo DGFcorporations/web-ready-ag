@@ -78,13 +78,21 @@ function certificateCheck(ctx: AuditContext): CheckResult {
     weight: 2,
     priority: "high" as const,
   };
-  if (ctx.finalUrl.protocol !== "https:" || !tls) {
+  if (ctx.finalUrl.protocol !== "https:") {
     return check({
       ...base,
       status: "fail",
       summary: "There is no SSL certificate to check.",
       recommendation:
         "Install a certificate (free from Let's Encrypt or your host) and serve the site over HTTPS.",
+    });
+  }
+  if (!tls) {
+    return check({
+      ...base,
+      status: "info",
+      weight: 0,
+      summary: "SSL certificate not measured (TLS handshake not performed).",
     });
   }
   const details: Detail[] = [
@@ -233,6 +241,20 @@ function mixedContentCheck(ctx: AuditContext): CheckResult {
 
 function emailAuthCheck(ctx: AuditContext): CheckResult {
   const { dns } = ctx;
+  const base = {
+    id: "email-auth",
+    title: "Email authentication (SPF and DMARC)",
+    weight: 1,
+    priority: "low" as const,
+  };
+  if (!dns) {
+    return check({
+      ...base,
+      status: "info",
+      weight: 0,
+      summary: "Email authentication not measured (DNS lookup not performed).",
+    });
+  }
   const spf = dns?.spf;
   const dmarc = dns?.dmarc;
   const details: Detail[] = [
@@ -245,12 +267,6 @@ function emailAuthCheck(ctx: AuditContext): CheckResult {
       ],
     },
   ];
-  const base = {
-    id: "email-auth",
-    title: "Email authentication (SPF and DMARC)",
-    weight: 1,
-    priority: "low" as const,
-  };
   if (spf && dmarc) {
     const monitorOnly = /p=none/i.test(dmarc);
 

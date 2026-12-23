@@ -201,6 +201,14 @@ function http2Check(ctx: AuditContext): CheckResult {
       summary: http3 ? "The server supports HTTP/2 and HTTP/3." : "The server supports HTTP/2.",
     });
   }
+  if (!ctx.tls) {
+    return check({
+      ...base,
+      status: "info",
+      weight: 0,
+      summary: "HTTP/2 support not measured (TLS ALPN handshake not performed).",
+    });
+  }
 
   return check({
     ...base,

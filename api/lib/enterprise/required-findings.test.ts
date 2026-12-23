@@ -2,6 +2,7 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { gradeFor } from "../seo-audit/grades";
+import { auditHtmlOffline } from "../seo-audit";
 import { sha256Hex } from "./deterministic-ml";
 import { enrichSiteForAgents } from "./agent-enrichment";
 import { generatePerSiteSql } from "./client-report";
@@ -74,6 +75,7 @@ describe("deterministic required findings contract", () => {
     const pkg = enrichSiteForAgents({
       url: "https://sparse.example.com/",
       html: sparse,
+      classicReport: auditHtmlOffline({ url: "https://sparse.example.com/", html: sparse }),
     });
     const parsed = parseFindings(pkg.artifacts.requiredFindingsJson);
     const byId = new Map(parsed.findings.map((f) => [f.id, f]));
@@ -82,6 +84,13 @@ describe("deterministic required findings contract", () => {
     expect(byId.get("classic-h1")?.reason).toContain("NON_EXISTENT");
     expect(byId.get("ai-llms-txt-present")?.status).toBe("MISSING_ON_SITE");
     expect(byId.get("ai-jsonld-block-depth")?.status).toBe("MISSING_ON_SITE");
+    expect(byId.get("ai-question-headings-aeo")?.status).toBe("MISSING_ON_SITE");
+    expect(byId.get("agent-a2a-card-discovery")?.status).toBe("MISSING_ON_SITE");
+    expect(byId.get("titan-l4-structured-empirical-table")?.status).toBe("MISSING_ON_SITE");
+    expect(byId.get("titan-l6-llms-full-corpus")?.status).toBe("MISSING_ON_SITE");
+    expect(byId.get("classic-ssl-certificate")?.status).toBe("UNMEASURED");
+    expect(byId.get("classic-email-auth")?.status).toBe("UNMEASURED");
+    expect(byId.get("classic-http2")?.status).toBe("UNMEASURED");
 
     for (const finding of parsed.findings) {
       expect(finding.measured_value.length).toBeGreaterThan(0);

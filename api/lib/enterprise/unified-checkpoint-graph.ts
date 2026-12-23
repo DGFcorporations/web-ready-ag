@@ -264,6 +264,23 @@ const TITAN_CANONICAL_CHECKS: Array<{
   { id: "titan-l7-clean-client-runtime", layer: 7, primaryEngine: "aio", engines: ["aio", "seo"], goal: "console_errors == 0 AND csp_violations == 0", artifact: "edge-fast-path.ts", dependsOn: ["titan-l1-nonempty-root-shell"] },
 ];
 
+const TITAN_MISSING_ELEMENT_ON_FAILURE = new Set([
+  "titan-l1-query-param-crawl-fence",
+  "titan-l2-wikidata-qid-triangulation",
+  "titan-l2-definition-in-headline",
+  "titan-l2-primary-citation-array",
+  "titan-l3-hub-spoke-org-website-schema",
+  "titan-l4-structured-empirical-table",
+  "titan-l4-primary-authority-citations",
+  "titan-l5-top-of-dom-entity-infobox",
+  "titan-l5-h2-pillar-headings",
+  "titan-l5-question-h3-fanout",
+  "titan-l5-active-llms-txt-manifest",
+  "titan-l6-sameas-entity-consensus",
+  "titan-l6-llms-full-corpus",
+  "titan-l6-multi-engine-target-row",
+]);
+
 const PARITY_CHECK_GRAPH_META: Record<
   string,
   {
@@ -681,8 +698,10 @@ export function buildUnifiedCheckpointGraph(
       deterministic_goal: tc.goal,
       measured_value: isMeasured
         ? passed
-          ? "passed"
-          : "failed"
+          ? `passed deterministic goal: ${tc.goal}`
+          : TITAN_MISSING_ELEMENT_ON_FAILURE.has(tc.id)
+            ? `missing required target-site element for deterministic goal: ${tc.goal}`
+            : `failed deterministic goal: ${tc.goal}`
         : "unmeasured (requires live browser/crawl telemetry)",
       remediation: `Satisfy deterministic goal ${tc.goal}; evidence target: ${tc.artifact}.`,
       artifact_target: tc.artifact,

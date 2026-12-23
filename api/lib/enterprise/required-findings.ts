@@ -80,17 +80,17 @@ export interface RequiredFindingsReport {
 }
 
 const UNMEASURED_RE =
-  /not measured|unmeasured|not fetched|requires live|requires full classic audit pass|not supplied|mobile ua html not fetched/i;
+  /not measured|unmeasured|not fetched|not performed|requires live|requires full classic audit pass|not supplied|mobile ua html not fetched/i;
 const PRODUCT_CAPABILITY_RE = /product-capability row|excluded from client score/i;
 const POSITIVE_NO_BLOCK_RE = /no (?:gptbot|claudebot|perplexitybot|oai-searchbot|google-extended) block/i;
 const MISSING_RE =
-  /(?:^|[\s;,.])(missing|absent|not present|not found|none found|no json-ld|no @graph|no sitemap directive|0 h1\(s\)|0 json-ld block\(s\)|no structured data|http 404|returned http 404|\/llms\.txt missing|\/llms-full\.txt missing)(?:$|[\s;,.])/i;
+  /(?:^|[\s;,.=])(missing|absent|not present|not found|none found|no json-ld|no @graph|no sitemap directive|0 h1\(s\)|0 json-ld block\(s\)|0 question heading\(s\)|0 html table\(s\)|no structured data|no structured html data table|no semantic <table|has no [a-z0-9 -]+|there is no [a-z0-9 -]+|couldn(?:'|’)t find(?: an?)? [a-z0-9 -]+|http 404|returned http 404|\/llms\.txt missing|\/llms-full\.txt missing)(?:$|[\s;,.])/i;
 
 function normalizeStatus(row: UnifiedCheckpointRow): RequiredFindingStatus {
   const measured = row.measured_value || "";
+  if (UNMEASURED_RE.test(measured)) return "UNMEASURED";
   if (row.status === "not_applicable") {
     if (PRODUCT_CAPABILITY_RE.test(measured)) return "NOT_APPLICABLE";
-    if (UNMEASURED_RE.test(measured)) return "UNMEASURED";
     return "NOT_APPLICABLE";
   }
   const negativeMissingEvidence = measured
