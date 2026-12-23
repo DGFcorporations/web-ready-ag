@@ -12,13 +12,12 @@ import { securityHeaders } from "./lib/headers";
 
 const app = new Hono<{ Bindings: HttpBindings & { ASSETS?: { fetch: (req: Request) => Promise<Response> } } }>();
 
-// Security headers on all responses
+// Security headers and payload size bounds on all responses (including /api/titan-audit)
 app.use("*", securityHeaders);
+app.use(bodyLimit({ maxSize: 10 * 1024 * 1024 }));
 
-// Mount Dynamic AEO Routes (sitemap.xml, llms.txt, llms-full.txt, ai.txt, /api/titan-audit)
+// Mount Dynamic AEO Routes (sitemap.xml, llms.txt, llms-full.txt, llms-chunks.jsonl, ai.txt, /.well-known/agent.json, /api/titan-audit)
 app.route("/", aeoRouter);
-
-app.use(bodyLimit({ maxSize: 50 * 1024 * 1024 }));
 app.use("/api/trpc/*", async (c) => {
   return fetchRequestHandler({
     endpoint: "/api/trpc",

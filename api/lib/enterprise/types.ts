@@ -447,6 +447,14 @@ export interface RedirectChainSummary {
   redirectedOffOrigin: boolean;
 }
 
+export interface SubpageAuditSummary {
+  path: string;
+  url: string;
+  overallScore: number;
+  enterpriseScore: number;
+  passed: boolean;
+}
+
 export type SiteCrawlStatus = "complete" | "partial" | "blocked" | "unreachable";
 
 export type SiteCrawlTruncatedReason =

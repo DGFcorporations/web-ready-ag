@@ -16,6 +16,7 @@ import {
   auditHtmlAgainstTitanStandard,
   type TitanAuditResult,
 } from "./titan-engine";
+import { matchRobotsWildcard } from "./robots-wildcard";
 import type { LinkGraphResult } from "./human-audit-types";
 import type {
   BrokenInternalLink,
@@ -27,6 +28,7 @@ import type {
   SiteCrawlOptions,
   SiteCrawlStatus,
   SiteCrawlTruncatedReason,
+  SubpageAuditSummary,
 } from "./enterprise/types";
 
 export interface SiteCrawlRuntimeOptions extends SiteCrawlOptions {
@@ -51,6 +53,7 @@ export interface SiteCrawlReport {
   canonicalMismatches: CanonicalMismatch[];
   redirectChains: RedirectChainSummary[];
   siteAudit: TitanAuditResult;
+  subpageAudits?: SubpageAuditSummary[];
 }
 
 export interface MultiSiteCrawlReport {
@@ -97,15 +100,7 @@ export function isCrawlTrapOrAssetUrl(rawUrl: string): boolean {
 }
 
 function robotsRuleMatchesPath(pattern: string, path: string): boolean {
-  const trimmed = pattern.trim();
-  if (!trimmed) return false;
-  const endAnchored = trimmed.endsWith("$");
-  const core = endAnchored ? trimmed.slice(0, -1) : trimmed;
-  const escaped = core
-    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/\*/g, ".*");
-  const re = new RegExp(`^${escaped}${endAnchored ? "$" : ""}`);
-  return re.test(path);
+  return matchRobotsWildcard(pattern, path);
 }
 
 /**
@@ -660,6 +655,7 @@ export async function crawlSite(
   let truncatedReason: SiteCrawlTruncatedReason | undefined;
   let rateLimited = false;
   let batchIndex = 0;
+  const subpageAudits: SubpageAuditSummary[] = [];
 
   while (frontier.length > 0 && !rateLimited) {
     if (pageSummaries.length >= maxPages) {
@@ -734,6 +730,25 @@ export async function crawlSite(
 
       if (res.ok && !redirectedOffOrigin && isLikelyHtmlContent(contentType, res.text)) {
         const meta = extractPageMetadata(pageUrl, res.finalUrl || pageUrl, res.text, origin);
+        if (options.includeSubpageAudits) {
+          const subAudit = auditHtmlAgainstTitanStandard({
+            url: res.finalUrl || pageUrl,
+            html: res.text,
+            robotsTxt,
+            hasLlmsTxt,
+            hasLlmsFullTxt,
+            ttfbMs: res.ttfbMs,
+            reachable: true,
+            httpStatus: res.status,
+          });
+          subpageAudits.push({
+            path: item.path,
+            url: pageUrl,
+            overallScore: subAudit.overallScore,
+            enterpriseScore: subAudit.enterpriseAudit?.overallScore ?? 0,
+            passed: subAudit.overallScore >= 80,
+          });
+        }
         pageSummaries.push({
           url: pageUrl,
           normalizedPath: item.path,
@@ -849,6 +864,14 @@ export async function crawlSite(
     sitemapUrls: Array.from(allSitemapPaths).sort(),
   });
 
+  // Reconcile true link-graph click depth so unlinked sitemap orphans report -1 instead of 1
+  for (const p of pageSummaries) {
+    const graphNode = linkGraph.nodes[p.normalizedPath];
+    if (graphNode !== undefined) {
+      p.depth = graphNode.clickDepth;
+    }
+  }
+
   // Build unified siteAudit using seed HTML + lightweight subpage anchor stubs
   const additionalPages = graphPages.slice(1);
   const siteAudit = auditHtmlAgainstTitanStandard({
@@ -899,6 +922,7 @@ export async function crawlSite(
     canonicalMismatches,
     redirectChains,
     siteAudit,
+    ...(options.includeSubpageAudits ? { subpageAudits } : {}),
   };
 }
 

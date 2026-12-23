@@ -328,4 +328,46 @@ describe("In-House Multi-Site Crawler — Slice 2 (Multi-Site Batch Orchestrator
     expect(batch.sitesFailed).toBe(0);
     expect(batch.comparison).toHaveLength(7);
   });
+
+  it("reconciles true click depth for orphan sitemap pages and runs subpage audits when includeSubpageAudits is true", async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (urlStr === "https://depth.example.com/") {
+        return new Response(
+          `<!doctype html><html><head><title>Home</title><link rel="canonical" href="https://depth.example.com/" /></head><body><h1>Home</h1><a href="/linked">Linked</a></body></html>`,
+          { status: 200, headers: { "content-type": "text/html" } },
+        );
+      }
+      if (urlStr === "https://depth.example.com/sitemap.xml") {
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?><urlset><url><loc>https://depth.example.com/</loc></url><url><loc>https://depth.example.com/linked</loc></url><url><loc>https://depth.example.com/orphan-page</loc></url></urlset>`,
+          { status: 200, headers: { "content-type": "application/xml" } },
+        );
+      }
+      if (urlStr === "https://depth.example.com/linked") {
+        return new Response(
+          `<!doctype html><html><head><title>Linked</title><link rel="canonical" href="https://depth.example.com/linked" /></head><body><h1>Linked</h1></body></html>`,
+          { status: 200, headers: { "content-type": "text/html" } },
+        );
+      }
+      if (urlStr === "https://depth.example.com/orphan-page") {
+        return new Response(
+          `<!doctype html><html><head><title>Orphan</title><link rel="canonical" href="https://depth.example.com/orphan-page" /></head><body><h1>Orphan</h1></body></html>`,
+          { status: 200, headers: { "content-type": "text/html" } },
+        );
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const report = await crawlSite("https://depth.example.com/", {
+      fetchImpl: mockFetch,
+      crawlDelayMs: 0,
+      includeSubpageAudits: true,
+    });
+
+    const orphanSummary = report.pages.find((p) => p.normalizedPath === "/orphan-page");
+    expect(orphanSummary?.depth).toBe(-1);
+    expect(report.subpageAudits).toBeDefined();
+    expect(report.subpageAudits?.length).toBe(2);
+  });
 });

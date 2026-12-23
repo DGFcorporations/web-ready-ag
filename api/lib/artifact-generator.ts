@@ -1,7 +1,7 @@
 import {
   WIKIDATA_ENTITIES,
   PRIMARY_AUTHORITY_CITATIONS,
-  resolveCityWikidataUri,
+  resolveVerifiedGeoWikidata,
   buildUnifiedGraphJsonLd,
 } from "./json-ld";
 import { buildCanonicalRobotsTxt, WEB_AG_LAYERS } from "./titan-engine";
@@ -353,7 +353,9 @@ export function generateTitanLayerArtifacts(input: ArtifactGeneratorInput): Tita
       ? input.services.map((s) => s.trim())
       : ["Primary Consultation", "Managed Implementation", "Priority Support"];
 
-  const cityWikidata = resolveCityWikidataUri(city);
+  const verifiedGeo = resolveVerifiedGeoWikidata(city, state);
+  const cityWikidata =
+    verifiedGeo.cityUri ?? verifiedGeo.stateUri ?? WIKIDATA_ENTITIES.searchEngineOptimization;
   const robotsTxt = buildCanonicalRobotsTxt(origin);
   const dateModified = /^\d{4}-\d{2}-\d{2}/.test(input.dateModified || "")
     ? (input.dateModified as string)

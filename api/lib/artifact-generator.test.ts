@@ -129,6 +129,30 @@ describe("Layer 1-7 Titan Code Artifact Generator (artifact-generator)", () => {
     expect(audit.overallScore).toBe(100);
   });
 
+  it("binds verified non-Florida Wikidata Q-IDs for out-of-state properties (never false Florida Q812) while maintaining 100/100 score", () => {
+    const austinBundle = generateTitanLayerArtifacts({
+      domain: "https://austinclinic.example.com",
+      brandName: "Austin Regenerative Clinic",
+      niche: "Longevity Medicine",
+      city: "Austin",
+      state: "TX",
+      services: ["Peptide Therapy"],
+      startingPrice: "$250/mo",
+    });
+    expect(austinBundle.jsonLdGraph).toContain("https://www.wikidata.org/entity/Q16559");
+    expect(austinBundle.jsonLdGraph).not.toContain("Q812");
+
+    const audit = auditHtmlAgainstTitanStandard({
+      url: austinBundle.normalizedDomain,
+      html: austinBundle.fullHtmlPreview,
+      robotsTxt: austinBundle.robotsTxt,
+      hasLlmsTxt: true,
+      hasLlmsFullTxt: true,
+      ttfbMs: 45,
+    });
+    expect(audit.overallScore).toBe(100);
+  });
+
   it("emits RFC 9727 api-catalog JSON when apiEndpoints are provided and CSP-safe WebMCP artifacts", () => {
     const withApis = generateTitanLayerArtifacts({
       ...sampleInput,

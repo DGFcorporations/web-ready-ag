@@ -96,4 +96,29 @@ describe("tRPC Classic SEO Audit Router (seo-audit-router)", () => {
       message: expect.stringMatching(/Blocked|internal|loopback/i),
     });
   });
+
+  it("protects server PAGESPEED_API_KEY from anonymous public spend (C2) and bounds oversized header maps (C3)", async () => {
+    const { resolvePageSpeedAccess } = await import("./seo-audit-router");
+    expect(resolvePageSpeedAccess({ requested: undefined, apiKey: "secret-key", isAdmin: false })).toEqual({
+      enabled: false,
+      apiKey: undefined,
+    });
+    expect(resolvePageSpeedAccess({ requested: true, apiKey: "secret-key", isAdmin: false })).toEqual({
+      enabled: false,
+      apiKey: undefined,
+    });
+    expect(resolvePageSpeedAccess({ requested: undefined, apiKey: "secret-key", isAdmin: true })).toEqual({
+      enabled: true,
+      apiKey: "secret-key",
+    });
+
+    const caller = createTestCaller();
+    const tooManyHeaders: Record<string, string> = {};
+    for (let i = 0; i < 105; i += 1) {
+      tooManyHeaders[`x-h-${i}`] = "v";
+    }
+    await expect(
+      caller.seoAudit.auditHtml({ url: "https://example.com/", html: PAGE, headers: tooManyHeaders }),
+    ).rejects.toThrow();
+  });
 });

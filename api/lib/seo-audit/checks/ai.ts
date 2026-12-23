@@ -20,18 +20,28 @@ interface AiCrawler {
 }
 
 const AI_CRAWLERS: AiCrawler[] = [
+  { agent: "Googlebot", company: "Google", purpose: "search" },
+  { agent: "Bingbot", company: "Microsoft", purpose: "search" },
+  { agent: "BraveBot", company: "Brave (Claude Search)", purpose: "search" },
   { agent: "OAI-SearchBot", company: "OpenAI", purpose: "search" },
   { agent: "ChatGPT-User", company: "OpenAI", purpose: "search" },
   { agent: "Claude-SearchBot", company: "Anthropic", purpose: "search" },
   { agent: "Claude-User", company: "Anthropic", purpose: "search" },
   { agent: "PerplexityBot", company: "Perplexity", purpose: "search" },
   { agent: "Perplexity-User", company: "Perplexity", purpose: "search" },
+  { agent: "Applebot", company: "Apple", purpose: "search" },
+  { agent: "DuckAssistBot", company: "DuckDuckGo", purpose: "search" },
   { agent: "GPTBot", company: "OpenAI", purpose: "training" },
   { agent: "ClaudeBot", company: "Anthropic", purpose: "training" },
+  { agent: "anthropic-ai", company: "Anthropic", purpose: "training" },
+  { agent: "Claude-Web", company: "Anthropic", purpose: "training" },
   { agent: "Google-Extended", company: "Google", purpose: "training" },
   { agent: "Applebot-Extended", company: "Apple", purpose: "training" },
   { agent: "CCBot", company: "Common Crawl", purpose: "training" },
+  { agent: "Amazonbot", company: "Amazon", purpose: "training" },
   { agent: "meta-externalagent", company: "Meta", purpose: "training" },
+  { agent: "cohere-ai", company: "Cohere", purpose: "training" },
+  { agent: "AI2Bot", company: "Allen Institute AI2", purpose: "training" },
   { agent: "Bytespider", company: "ByteDance", purpose: "training" },
 ];
 
@@ -78,7 +88,7 @@ function crawlersCheck(ctx: AuditContext): CheckResult {
       status: "warn",
       summary: `Robots.txt blocks ${formatCount(blockedSearch.length, "AI search crawler")} (${blockedSearch.map((r) => r.agent).join(", ")}).`,
       recommendation:
-        "Blocking search crawlers keeps the page out of answers in ChatGPT, Claude and Perplexity. You can block training crawlers and still allow these.",
+        "Blocking search crawlers keeps the page out of answers in Google AI Overviews, ChatGPT, Claude (BraveBot) and Perplexity. WebReady-AG recommends allowing both search retrieval and foundation model training crawlers (Zero-Penalty policy).",
       details,
     });
   }

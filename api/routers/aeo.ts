@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { getDb } from "../queries/connection";
 import {
@@ -9,10 +10,27 @@ import {
 import { injectMeta, resolveRouteMeta } from "../lib/html-inject";
 import { WIKIDATA_ENTITIES } from "../lib/json-ld";
 import { mdLink, buildKeyPagesSection } from "../lib/llms-txt";
+import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES } from "../lib/url-guard";
 
 import { SITE_RELEASE_DATE } from "../lib/compare-catalog";
 
 const SITE_URL = "https://web-ready.ag";
+const MAX_URL_LENGTH = 2048;
+
+function sha256Hex(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+function applyFastCrawlHeaders(c: { header: (k: string, v: string) => void }, bodyText: string): string {
+  const etag = `"${sha256Hex(bodyText).slice(0, 24)}"`;
+  c.header("ETag", etag);
+  c.header("Cache-Control", "public, max-age=300, stale-while-revalidate=86400");
+  c.header(
+    "Link",
+    `</llms.txt>; rel="llms-txt", </llms-chunks.jsonl>; rel="alternate"; type="application/jsonl", </.well-known/agent.json>; rel="agent-card"`,
+  );
+  return etag;
+}
 
 const aeoRouter = new Hono();
 
@@ -142,17 +160,15 @@ aeoRouter.get("/sitemap-services.xml", async (c) => {
     [],
   );
   const today = formatLastmod();
+  const latestServiceDate = services.reduce((latest, svc) => {
+    const candidate = formatLastmod(
+      (svc as { updatedAt?: Date | string | null; createdAt?: Date | string | null }).updatedAt ??
+        (svc as { createdAt?: Date | string | null }).createdAt,
+    );
+    return candidate > latest ? candidate : latest;
+  }, today);
   const urls = [
-    { loc: `${SITE_URL}/services`, lastmod: today, changefreq: "weekly", priority: "0.9" },
-    ...services.map((svc) => ({
-      loc: `${SITE_URL}/services#${svc.slug}`,
-      lastmod: formatLastmod(
-        (svc as { updatedAt?: Date | string | null; createdAt?: Date | string | null }).updatedAt ??
-          (svc as { createdAt?: Date | string | null }).createdAt,
-      ),
-      changefreq: "monthly",
-      priority: "0.8",
-    })),
+    { loc: `${SITE_URL}/services`, lastmod: latestServiceDate, changefreq: "weekly", priority: "0.9" },
   ];
   c.header("Content-Type", "application/xml");
   return c.body(renderUrlsetXml(urls));
@@ -270,7 +286,110 @@ aeoRouter.get("/llms.txt", async (c) => {
   md += `This website utilizes a proprietary Answer Engine Optimization (AEO) and Generative Engine Optimization (GEO) layer that pre-renders Top-of-DOM entity infobox tables, Wikidata Q-ID @graph schemas, and H3 question fan-out trees for Google, Perplexity, OpenAI Search, and Brave Search (Claude).\n`;
 
   c.header("Content-Type", "text/plain; charset=utf-8");
+  applyFastCrawlHeaders(c, md);
   return c.body(md);
+});
+
+// Pre-chunked 128-384 token RAG JSONL stream for Local LLMs (Ollama, llama.cpp, vLLM) & Vector Stores
+aeoRouter.get("/llms-chunks.jsonl", async (c) => {
+  const [services, geoPages] = await Promise.all([
+    safeDbQuery(
+      () =>
+        getDb().query.services.findMany({
+          where: (svc, { eq }) => eq(svc.isActive, true),
+          orderBy: (svc, { asc }) => [asc(svc.sortOrder)],
+        }),
+      [],
+    ),
+    safeDbQuery(
+      () =>
+        getDb().query.geoPages.findMany({
+          where: (geo, { eq }) => eq(geo.isActive, true),
+          orderBy: (geo, { asc }) => [asc(geo.city)],
+        }),
+      [],
+    ),
+  ]);
+
+  const rawUnits: Array<{ headingPath: string; canonicalUrl: string; text: string }> = [
+    {
+      headingPath: "WEB-READY/AG > Overview",
+      canonicalUrl: `${SITE_URL}/`,
+      text: "WEB-READY/AG is an Agent-Grade search and AI visibility engineering platform that structures websites for Google Search, Google AI Overviews, Perplexity Sonar, OpenAI ChatGPT Search, Brave Search, Claude, and local quantized LLM engines.",
+    },
+    ...WEB_AG_LAYERS.map((l) => ({
+      headingPath: `WEB-READY/AG > 7-Layer Architecture > Layer ${l.layerNumber}: ${l.name}`,
+      canonicalUrl: `${SITE_URL}/`,
+      text: `WEB-READY/AG Layer ${l.layerNumber} (${l.name}, skill ${l.skillId}) applies the ${l.titanPattern} standard: ${l.description}`,
+    })),
+    ...services.map((svc) => ({
+      headingPath: `WEB-READY/AG > Services > ${svc.name}`,
+      canonicalUrl: `${SITE_URL}/services`,
+      text: `WEB-READY/AG provides ${svc.name}: ${svc.fullDesc || svc.shortDesc || "Agent-Grade implementation service."}`,
+    })),
+    ...geoPages.map((geo) => ({
+      headingPath: `WEB-READY/AG > Service Areas > ${geo.city}, ${geo.state}`,
+      canonicalUrl: `${SITE_URL}/locations/${geo.slug}`,
+      text: `WEB-READY/AG delivers 7-layer Agent-Grade SEO, AEO, GEO, and AIO architecture in ${geo.city}, ${geo.state} at ${SITE_URL}/locations/${geo.slug}.`,
+    })),
+  ];
+
+  const jsonl = rawUnits
+    .map((unit, index) => {
+      const words = unit.text.trim().split(/\s+/).slice(0, 260);
+      const boundedText = words.join(" ");
+      const tokenEstimate = Math.max(1, Math.min(384, Math.ceil(words.length * 1.35)));
+      const chunkId = sha256Hex(`${unit.canonicalUrl}|${unit.headingPath}|${boundedText}`).slice(0, 24);
+      return JSON.stringify({
+        chunkId,
+        index,
+        entitySubject: "WEB-READY/AG",
+        headingPath: unit.headingPath,
+        canonicalUrl: unit.canonicalUrl,
+        dateModified: formatLastmod(),
+        tokenEstimate,
+        text: boundedText,
+      });
+    })
+    .join("\n");
+
+  c.header("Content-Type", "application/jsonl; charset=utf-8");
+  applyFastCrawlHeaders(c, jsonl);
+  return c.body(`${jsonl}\n`);
+});
+
+// Agent-to-Agent (A2A) Discovery Card
+aeoRouter.get("/.well-known/agent.json", (c) => {
+  const card = {
+    schemaVersion: "1.0",
+    name: "WEB-READY/AG Enterprise Search & Agent Enrichment Engine",
+    description:
+      "Deterministic 74-check classic SEO, 36-check BigQuery/Semrush/Ahrefs/LLM parity, and schema enrichment platform for web crawlers, cloud LLMs, and local LLM engines.",
+    url: SITE_URL,
+    provider: {
+      organization: "WEB-READY/AG",
+      url: SITE_URL,
+    },
+    capabilities: {
+      contentNegotiation: ["text/html", "text/markdown", "application/llm+json", "application/jsonl"],
+      deterministicMlShadowScoring: true,
+      localLlmChunkStream: true,
+      zeroPenaltyBotGovernance: true,
+    },
+    endpoints: {
+      llmsIndex: `${SITE_URL}/llms.txt`,
+      llmsFullCorpus: `${SITE_URL}/llms-full.txt`,
+      llmsRagChunksJsonl: `${SITE_URL}/llms-chunks.jsonl`,
+      aiPolicy: `${SITE_URL}/ai.txt`,
+      sitemapIndex: `${SITE_URL}/sitemap.xml`,
+      titanAuditApi: `${SITE_URL}/api/titan-audit`,
+      trpcBase: `${SITE_URL}/api/trpc`,
+    },
+  };
+  const serialized = JSON.stringify(card, null, 2);
+  c.header("Content-Type", "application/json; charset=utf-8");
+  applyFastCrawlHeaders(c, serialized);
+  return c.body(serialized);
 });
 
 // Comprehensive LLMs Full Text (128k+ Token Corpus for Brave/Claude & OpenAI)
@@ -349,6 +468,7 @@ aeoRouter.get("/llms-full.txt", async (c) => {
   md += `WEB-READY/AG separates live search & citation retrieval bots (Googlebot, Bingbot, OAI-SearchBot, ChatGPT-User, PerplexityBot, Perplexity-User, BraveBot, Claude-SearchBot, Claude-User, Applebot, DuckAssistBot) from foundation model training crawlers (GPTBot, Google-Extended, CCBot, anthropic-ai, ClaudeBot, Applebot-Extended, Amazonbot, Claude-Web, meta-externalagent, cohere-ai, AI2Bot) and explicitly allows both tiers (Allow: /) to avoid ranking or training penalties.\n`;
 
   c.header("Content-Type", "text/plain; charset=utf-8");
+  applyFastCrawlHeaders(c, md);
   return c.body(md);
 });
 
@@ -361,7 +481,7 @@ aeoRouter.get("/ai.txt", async (c) => {
 
 // Live 7-Layer & 4-Engine Titan Readiness Audit Endpoint
 aeoRouter.get("/api/titan-audit", async (c) => {
-  const routePath = c.req.query("path") || "/";
+  const routePath = (c.req.query("path") || "/").slice(0, 512);
   const baseHtml = `<!doctype html><html lang="en"><head><meta charset="UTF-8" /><title>WEB-READY/AG</title></head><body><div id="root"></div></body></html>`;
   const meta = await resolveRouteMeta(routePath);
   const injectedHtml = meta ? injectMeta(baseHtml, meta) : baseHtml;
@@ -385,14 +505,29 @@ aeoRouter.get("/api/titan-audit", async (c) => {
 });
 
 aeoRouter.post("/api/titan-audit", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
+  const rawBody: unknown = await c.req.json().catch(() => null);
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return c.json({ ok: false, error: "Invalid JSON request body." }, 400);
+  }
+  const body = rawBody as Record<string, unknown>;
+  const url = typeof body.url === "string" && body.url.trim() ? body.url.trim() : "https://web-ready.ag/";
+  const html = typeof body.html === "string" ? body.html : "";
+  const robotsTxt = typeof body.robotsTxt === "string" ? body.robotsTxt : "";
+
+  if (url.length > MAX_URL_LENGTH || html.length > MAX_HTML_BYTES || robotsTxt.length > MAX_ROBOTS_BYTES) {
+    return c.json({ ok: false, error: "Audit payload exceeds maximum size limits." }, 413);
+  }
+
   const audit = auditHtmlAgainstTitanStandard({
-    url: body.url || "https://web-ready.ag/",
-    html: body.html || "",
-    robotsTxt: body.robotsTxt || buildCanonicalRobotsTxt("https://web-ready.ag"),
-    hasLlmsTxt: body.hasLlmsTxt ?? true,
-    hasLlmsFullTxt: body.hasLlmsFullTxt ?? true,
-    ttfbMs: body.ttfbMs ?? 80,
+    url,
+    html,
+    robotsTxt,
+    hasLlmsTxt: typeof body.hasLlmsTxt === "boolean" ? body.hasLlmsTxt : false,
+    hasLlmsFullTxt: typeof body.hasLlmsFullTxt === "boolean" ? body.hasLlmsFullTxt : false,
+    ttfbMs:
+      typeof body.ttfbMs === "number" && Number.isFinite(body.ttfbMs)
+        ? Math.max(0, Math.min(60_000, body.ttfbMs))
+        : 80,
   });
   return c.json({ ok: true, audit });
 });

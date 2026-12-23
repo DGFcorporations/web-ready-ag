@@ -73,11 +73,30 @@ const reportShape = z.object({
     htmlBytes: z.number(),
     requests: z.number(),
     wordCount: z.number(),
-    technologies: z.array(z.unknown()),
-    topKeywords: z.array(z.unknown()),
+    truncated: z.boolean().optional(),
+    technologies: z.array(z.unknown()).max(200),
+    topKeywords: z.array(z.unknown()).max(200),
   }),
   source: z.enum(["web", "embed", "api", "cli", "monitor", "mcp"]),
 });
+
+/**
+ * Prevents anonymous public callers from burning server PAGESPEED_API_KEY quota (C2).
+ * Only authenticated admin callers may trigger server-funded PageSpeed Insights API runs.
+ */
+export function resolvePageSpeedAccess(params: {
+  requested?: boolean;
+  apiKey?: string;
+  isAdmin: boolean;
+}): { enabled: boolean; apiKey?: string } {
+  if (!params.isAdmin || !params.apiKey) {
+    return { enabled: false, apiKey: undefined };
+  }
+  return {
+    enabled: params.requested ?? true,
+    apiKey: params.apiKey,
+  };
+}
 
 const auditReportInput = z.custom<AuditReport>(
   (value) => reportShape.safeParse(value).success,
@@ -131,7 +150,7 @@ export const seoAuditRouter = createRouter({
         pagespeed: z.boolean().optional(),
       }),
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const validation = validatePublicAuditUrl(input.url);
       if (!validation.ok || !validation.url) {
         throw new TRPCError({
@@ -141,14 +160,16 @@ export const seoAuditRouter = createRouter({
       }
       try {
         const apiKey = process.env.PAGESPEED_API_KEY?.trim() || undefined;
+        const pagespeed = resolvePageSpeedAccess({
+          requested: input.pagespeed,
+          apiKey,
+          isAdmin: ctx.user?.role === "admin",
+        });
 
         // Pass the trimmed user input so runSeoAudit can tell a bare domain from an
         // explicit https:// URL and still try plain HTTP when HTTPS fails.
         return await runSeoAudit(input.url.trim(), {
-          pagespeed: {
-            enabled: input.pagespeed ?? Boolean(apiKey),
-            apiKey,
-          },
+          pagespeed,
           source: "api",
         });
       } catch (err) {
@@ -161,7 +182,12 @@ export const seoAuditRouter = createRouter({
       z.object({
         url: z.string().min(1).max(MAX_URL_LENGTH),
         html: z.string().max(MAX_HTML_BYTES),
-        headers: z.record(z.string(), z.string()).optional(),
+        headers: z
+          .record(z.string().max(128), z.string().max(8192))
+          .refine((h) => Object.keys(h).length <= 100, {
+            message: "Headers map exceeds 100 entries.",
+          })
+          .optional(),
         statusCode: z.number().int().min(100).max(599).optional(),
         ttfbMs: z.number().min(0).max(60_000).optional(),
         robotsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),

@@ -108,4 +108,46 @@ describe("llms.txt standard Markdown links (Lighthouse llms-txt audit)", () => {
       mockDbShouldThrow = false;
     }
   });
+
+  it("never emits URL #fragments in /sitemap-services.xml", async () => {
+    const res = await aeoRouter.request("/sitemap-services.xml");
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+    expect(xml).toContain("<loc>https://web-ready.ag/services</loc>");
+    expect(xml).not.toContain("#");
+  });
+
+  it("serves pre-chunked local-LLM RAG stream at /llms-chunks.jsonl and A2A card at /.well-known/agent.json", async () => {
+    const chunksRes = await aeoRouter.request("/llms-chunks.jsonl");
+    expect(chunksRes.status).toBe(200);
+    expect(chunksRes.headers.get("etag")).toBeTruthy();
+    const lines = (await chunksRes.text()).trim().split("\n");
+    expect(lines.length).toBeGreaterThan(0);
+    const first = JSON.parse(lines[0]) as { chunkId: string; tokenEstimate: number; text: string };
+    expect(first.chunkId).toMatch(/^[a-f0-9]{16,64}$/);
+    expect(first.tokenEstimate).toBeGreaterThan(0);
+    expect(first.tokenEstimate).toBeLessThanOrEqual(384);
+
+    const cardRes = await aeoRouter.request("/.well-known/agent.json");
+    expect(cardRes.status).toBe(200);
+    const card = (await cardRes.json()) as { name: string; capabilities: unknown; endpoints: unknown };
+    expect(card.name).toContain("WEB-READY/AG");
+    expect(card.capabilities).toBeTruthy();
+  });
+
+  it("bounds POST /api/titan-audit and does not inject WebReady's own robots.txt when omitted", async () => {
+    const res = await aeoRouter.request("/api/titan-audit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        url: "https://external.example.com/",
+        html: "<!doctype html><html><head><title>Ext</title></head><body><h1>Ext</h1></body></html>",
+      }),
+    });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { ok: boolean; audit: { layers: Array<{ checks: Array<{ label: string; passed: boolean }> }> } };
+    expect(json.ok).toBe(true);
+    const paramFenceCheck = json.audit.layers[0].checks.find((c) => c.label.includes("query-parameter crawl fence"));
+    expect(paramFenceCheck?.passed).toBe(false);
+  });
 });

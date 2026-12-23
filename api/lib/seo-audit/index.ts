@@ -56,7 +56,7 @@ export type {
 
 /**
  * The classic audit defines 74 checks across 7 categories: 72 run on every audit and
- * 2 (Core Web Vitals and the Lighthouse accessibility score) run when PageSpeed is enabled.
+ * 2 (rendering preview and Lighthouse accessibility score) run when PageSpeed is enabled.
  */
 export { CLASSIC_AUDIT_CHECK_COUNT } from "./catalog";
 
@@ -149,6 +149,7 @@ function buildReport(
       htmlBytes: page.bytes,
       requests: 1 + ctx.resourcesDiscovered,
       wordCount: ctx.wordCount,
+      truncated: page.truncated,
       serverIp: ctx.dns?.ip,
       technologies: ctx.tech,
       topKeywords: topKeywords(ctx.text, 10).single,

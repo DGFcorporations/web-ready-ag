@@ -127,6 +127,7 @@ export interface AuditOverview {
   htmlBytes: number;
   requests: number;
   wordCount: number;
+  truncated?: boolean;
   serverIp?: string;
   technologies: Technology[];
   topKeywords: { term: string; count: number }[];

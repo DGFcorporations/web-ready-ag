@@ -450,4 +450,17 @@ describe("classic 74-check catalog", () => {
     expect(new Set(checks.map((c) => c.layer)).size).toBe(7);
     expect(new Set(checks.map((c) => c.engine)).size).toBe(4);
   });
+
+  it("flags blocking BraveBot or training bots in ai-crawlers under Zero-Penalty bot governance", () => {
+    const blockedBrave = contextFor(GOOD_PAGE, {
+      robots: {
+        url: `${URL_}robots.txt`,
+        found: true,
+        parsed: parseRobots("User-agent: BraveBot\nDisallow: /\n"),
+      },
+    });
+    const res = aiChecks(blockedBrave).find((c) => c.id === "ai-crawlers");
+    expect(res?.status).toBe("warn");
+    expect(res?.summary).toContain("BraveBot");
+  });
 });

@@ -4,6 +4,8 @@
  * Modified for WebReady AG (2026-12-22): none.
  */
 
+import { matchRobotsWildcard } from "../robots-wildcard";
+
 export interface RobotsGroup {
   agents: string[];
   rules: { allow: boolean; path: string }[];
@@ -15,8 +17,6 @@ export interface RobotsTxt {
 }
 
 const MAX_ROBOTS_RULES = 2000;
-const MAX_REGEX_CACHE = 4096;
-const regexCache = new Map<string, RegExp>();
 
 /** Parses robots.txt into groups of user agents and their allow/disallow rules. */
 export function parseRobots(raw: string): RobotsTxt {
@@ -56,21 +56,6 @@ export function parseRobots(raw: string): RobotsTxt {
   return { groups, sitemaps };
 }
 
-function patternToRegex(path: string): RegExp {
-  const cached = regexCache.get(path);
-  if (cached) return cached;
-  const anchored = path.endsWith("$");
-  const body = (anchored ? path.slice(0, -1) : path)
-    .split("*")
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-
-  const re = new RegExp(`^${body}${anchored ? "$" : ""}`);
-  if (regexCache.size >= MAX_REGEX_CACHE) regexCache.clear();
-  regexCache.set(path, re);
-  return re;
-}
-
 function matchesAgent(groupAgent: string, token: string): boolean {
   return groupAgent !== "*" && (token === groupAgent || token.startsWith(groupAgent));
 }
@@ -89,11 +74,7 @@ export function isAllowed(robots: RobotsTxt, agent: string, pathWithQuery: strin
   const rules = groupsFor(robots, agent).flatMap((g) => g.rules);
   let best: { allow: boolean; length: number } | null = null;
   for (const rule of rules) {
-    // Plain prefix rules are the common case and skip the regex engine entirely.
-    const matched =
-      !rule.path.includes("*") && !rule.path.endsWith("$")
-        ? pathWithQuery.startsWith(rule.path)
-        : patternToRegex(rule.path).test(pathWithQuery);
+    const matched = matchRobotsWildcard(rule.path, pathWithQuery);
     if (!matched) continue;
     const length = rule.path.length;
     if (!best || length > best.length || (length === best.length && rule.allow)) {
