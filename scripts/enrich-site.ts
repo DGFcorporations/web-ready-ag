@@ -9,10 +9,52 @@
  * `llms-chunks.jsonl`, `agent.json`, `api-catalog.json`, `webmcp-tools.js`,
  * `robots.txt`, `edge-fast-path.ts`, `bigquery-warehouse.sql`, `enriched-preview.html`).
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import { enrichSiteForAgents } from "../api/lib/enterprise/agent-enrichment";
+import { generatePerSiteSql, renderClientReportHtml } from "../api/lib/enterprise/client-report";
+import { auditHtmlOffline } from "../api/lib/seo-audit";
 import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, safeFetchText, validatePublicAuditUrl } from "../api/lib/url-guard";
+
+const execFileAsync = promisify(execFile);
+
+async function findBrowserBinary(): Promise<string | null> {
+  for (const bin of ["/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium-browser"]) {
+    try {
+      await access(bin);
+      return bin;
+    } catch {
+      // try next
+    }
+  }
+  return null;
+}
+
+async function renderPdfFromHtml(htmlPath: string, pdfPath: string): Promise<{ ok: boolean; browser?: string; error?: string }> {
+  const browser = await findBrowserBinary();
+  if (!browser) {
+    return { ok: false, error: "No installed chromium/google-chrome binary found." };
+  }
+  try {
+    await execFileAsync(
+      browser,
+      [
+        "--headless",
+        "--disable-gpu",
+        "--no-sandbox",
+        "--no-pdf-header-footer",
+        `--print-to-pdf=${pdfPath}`,
+        `file://${htmlPath}`,
+      ],
+      { timeout: 30_000 },
+    );
+    return { ok: true, browser };
+  } catch (err) {
+    return { ok: false, browser, error: err instanceof Error ? err.message : String(err) };
+  }
+}
 
 interface CliConfig {
   url: string;
@@ -85,6 +127,13 @@ async function main() {
     llmsTxt = llmsRes.ok ? llmsRes.text : undefined;
   }
 
+  const classicReport = auditHtmlOffline({
+    url: cfg.url,
+    html,
+    robotsTxt,
+    hasLlmsTxt: Boolean(llmsTxt),
+  });
+
   const pkg = enrichSiteForAgents({
     url: cfg.url,
     html,
@@ -92,11 +141,16 @@ async function main() {
     robotsTxt,
     sitemapXml,
     llmsTxt,
+    classicReport,
   });
 
   if (cfg.outDir) {
     const outRoot = path.resolve(cfg.outDir);
     await mkdir(outRoot, { recursive: true });
+    const clientReportHtml = renderClientReportHtml(pkg);
+    const siteResultsSql = generatePerSiteSql(pkg);
+    const htmlReportPath = path.join(outRoot, "client-report.html");
+    const pdfReportPath = path.join(outRoot, "client-report.pdf");
     await Promise.all([
       writeFile(path.join(outRoot, "entity-graph.jsonld"), pkg.artifacts.jsonLdGraph, "utf8"),
       writeFile(path.join(outRoot, "clean-content.md"), pkg.artifacts.cleanContentMd, "utf8"),
@@ -109,11 +163,21 @@ async function main() {
       writeFile(path.join(outRoot, "robots.txt"), pkg.artifacts.robotsTxt, "utf8"),
       writeFile(path.join(outRoot, "edge-fast-path.ts"), pkg.artifacts.edgeMiddlewareTs, "utf8"),
       writeFile(path.join(outRoot, "bigquery-warehouse.sql"), pkg.artifacts.bigquerySqlPack, "utf8"),
+      writeFile(path.join(outRoot, "site-results.sql"), siteResultsSql, "utf8"),
       writeFile(path.join(outRoot, "checkpoint-graph.json"), pkg.artifacts.checkpointGraphJson, "utf8"),
       writeFile(path.join(outRoot, "agent-checkpoints.csv"), pkg.artifacts.agentCheckpointsCsv, "utf8"),
       writeFile(path.join(outRoot, "agent-runbook.md"), pkg.artifacts.agentRunbookMd, "utf8"),
       writeFile(path.join(outRoot, "enriched-preview.html"), pkg.artifacts.enrichedHtmlPreview, "utf8"),
+      writeFile(htmlReportPath, clientReportHtml, "utf8"),
     ]);
+    const pdfRes = await renderPdfFromHtml(htmlReportPath, pdfReportPath);
+    if (!cfg.asJson && !cfg.markdownOnly) {
+      console.log(
+        pdfRes.ok
+          ? `- PDF Export: ${pdfReportPath} (via ${pdfRes.browser})`
+          : `- PDF Export: skipped (${pdfRes.error})`,
+      );
+    }
   }
 
   if (cfg.markdownOnly) {

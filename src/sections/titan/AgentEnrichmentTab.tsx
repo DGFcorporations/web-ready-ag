@@ -1,13 +1,27 @@
 import { useState } from "react";
-import { Check, Copy, Cpu } from "lucide-react";
+import { Check, Copy, Cpu, Download, Printer } from "lucide-react";
 import {
   ENTERPRISE_PARITY_CHECK_COUNT,
   MODEL_REGISTRY,
   UNIFIED_CHECKPOINT_COUNT,
   enrichSiteForAgents,
+  generatePerSiteSql,
+  renderClientReportHtml,
   type AgentEnrichmentPackage,
   type EnterpriseParityCheck,
 } from "../../../api/lib/enterprise";
+
+function triggerDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(href);
+}
 
 const DEFAULT_SAMPLE_URL = "https://austinlongevity.example.com/";
 const DEFAULT_SAMPLE_HTML = `<!doctype html>
@@ -70,6 +84,7 @@ export default function AgentEnrichmentTab() {
   );
   const [selectedArtifact, setSelectedArtifact] = useState<ArtifactKey>("jsonLdGraph");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | "pass" | "warn" | "fail">("all");
 
   const handleRunEnrichment = () => {
     const next = enrichSiteForAgents({
@@ -102,7 +117,7 @@ export default function AgentEnrichmentTab() {
               BigQuery, Semrush, Ahrefs, Vercel/Cloud &amp; LLM Parity ({ENTERPRISE_PARITY_CHECK_COUNT} Checks · {UNIFIED_CHECKPOINT_COUNT} Unified Checkpoints)
             </h3>
             <p className="text-[#8A8A8A] text-[13px] mt-1">
-              Unifies {UNIFIED_CHECKPOINT_COUNT} deterministic checkpoints (74 classic + 33 Titan + {ENTERPRISE_PARITY_CHECK_COUNT} enterprise parity) into a cycle-free {pkg.unifiedGraphBefore.graph.nodeCount}-node DAG with exact 16-column agent goals, clean Markdown extraction, and pinned shadow ML.
+              Unifies {UNIFIED_CHECKPOINT_COUNT} deterministic checkpoints (74 classic + 33 Titan + {ENTERPRISE_PARITY_CHECK_COUNT} enterprise parity + 12 mobile + 28 AI/global benchmark) into a cycle-free {pkg.unifiedGraphBefore.graph.nodeCount}-node DAG with live global benchmarks, interactive HTML/PDF/SQL export, and pinned shadow ML.
             </p>
           </div>
           <div className="flex items-center gap-4 font-mono">
@@ -307,6 +322,49 @@ export default function AgentEnrichmentTab() {
             );
           })}
         </div>
+        <div className="border-t border-[#2A2A2A] pt-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#C8A45C]">
+              Global AI-Ready Benchmarks (Cleveland Clinic + Top 3) · Mobile Score {pkg.unifiedGraphBefore.mobileReport.score}/100
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => triggerDownload("client-report.html", renderClientReportHtml(pkg), "text/html;charset=utf-8")}
+                className="px-2.5 py-1 bg-[#0A0A0A] border border-[#2A2A2A] text-[#C8A45C] font-mono text-[11px] flex items-center gap-1 hover:border-[#C8A45C]"
+              >
+                <Download size={12} /> HTML Report
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-2.5 py-1 bg-[#0A0A0A] border border-[#2A2A2A] text-[#C8A45C] font-mono text-[11px] flex items-center gap-1 hover:border-[#C8A45C]"
+              >
+                <Printer size={12} /> Print / PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerDownload("site-results.sql", generatePerSiteSql(pkg), "application/sql;charset=utf-8")}
+                className="px-2.5 py-1 bg-[#0A0A0A] border border-[#2A2A2A] text-[#C8A45C] font-mono text-[11px] flex items-center gap-1 hover:border-[#C8A45C]"
+              >
+                <Download size={12} /> Per-Site SQL
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {pkg.unifiedGraphBefore.benchmarkDeltas.map((b) => (
+              <div key={b.id} className="bg-[#0A0A0A] border border-[#222222] p-2.5 font-mono">
+                <div className="text-[11px] text-white font-semibold">{b.name}</div>
+                <div className="text-[10px] text-[#8A8A8A]">
+                  Ref {b.benchmarkScore}/100 · Site {b.clientScore}/100
+                </div>
+                <div className={`text-[12px] font-bold mt-0.5 ${b.scoreDelta >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"}`}>
+                  Delta {b.scoreDelta > 0 ? `+${b.scoreDelta}` : b.scoreDelta}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
       <div className="bg-[#141414] border border-[#2A2A2A] p-6 space-y-4">
@@ -358,11 +416,29 @@ export default function AgentEnrichmentTab() {
         aria-label={`Enterprise Parity ${ENTERPRISE_PARITY_CHECK_COUNT} Checks`}
         className="bg-[#141414] border border-[#2A2A2A] p-5 space-y-3"
       >
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(["all", "pass", "warn", "fail"] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-2.5 py-1 font-mono text-[11px] uppercase border transition-colors ${
+                statusFilter === st
+                  ? "bg-[#C8A45C] text-[#0A0A0A] border-[#C8A45C] font-semibold"
+                  : "bg-[#0A0A0A] text-[#8A8A8A] border-[#2A2A2A] hover:text-white"
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
         <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C]">
           All {ENTERPRISE_PARITY_CHECK_COUNT} Enterprise Parity Checks (Raw Input Diagnostic)
         </h4>
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-          {pkg.parityBefore.checks.map((chk) => (
+          {pkg.parityBefore.checks
+            .filter((chk) => statusFilter === "all" || chk.status === statusFilter)
+            .map((chk) => (
             <li key={chk.id} className="bg-[#0A0A0A] border border-[#2A2A2A] p-3 space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-white text-[12px] font-semibold">{chk.title}</span>

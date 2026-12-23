@@ -130,6 +130,19 @@ export default function ClassicAuditTab({
   const [previousReport, setPreviousReport] = useState<AuditReport | null>(null);
   const [comparison, setComparison] = useState<ReportComparison | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | "pass" | "warn" | "fail">("all");
+
+  const downloadClassicFile = (filename: string, content: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(href);
+  };
   const auditMutation = trpc.seoAudit.runLive.useMutation();
   const offlineAuditMutation = trpc.seoAudit.auditHtml.useMutation();
   const compareMutation = trpc.seoAudit.compare.useMutation();
@@ -423,11 +436,53 @@ export default function ClassicAuditTab({
             aria-label="Classic audit checks"
             className="bg-[#141414] border border-[#2A2A2A] p-5 space-y-5"
           >
-            <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C]">
-              All Classic Checks by Category
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C]">
+                All Classic Checks by Category
+              </h4>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(["all", "pass", "warn", "fail"] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`px-2 py-1 font-mono text-[10px] uppercase border ${
+                      statusFilter === st
+                        ? "bg-[#C8A45C] text-[#0A0A0A] border-[#C8A45C] font-semibold"
+                        : "bg-[#0A0A0A] text-[#8A8A8A] border-[#2A2A2A] hover:text-white"
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-2 py-1 font-mono text-[10px] uppercase border border-[#2A2A2A] bg-[#0A0A0A] text-[#C8A45C] hover:border-[#C8A45C]"
+                >
+                  Print / PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadClassicFile(
+                      "classic-audit-report.json",
+                      JSON.stringify(report, null, 2),
+                      "application/json;charset=utf-8",
+                    )
+                  }
+                  className="px-2 py-1 font-mono text-[10px] uppercase border border-[#2A2A2A] bg-[#0A0A0A] text-[#C8A45C] hover:border-[#C8A45C]"
+                >
+                  Export JSON
+                </button>
+              </div>
+            </div>
             {CATEGORIES.map((category) => {
-              const checks = report.checks.filter((c) => c.category === category.id);
+              const checks = report.checks.filter(
+                (c) =>
+                  c.category === category.id &&
+                  (statusFilter === "all" || c.status === statusFilter),
+              );
               if (!checks.length) return null;
               return (
                 <section key={category.id}>

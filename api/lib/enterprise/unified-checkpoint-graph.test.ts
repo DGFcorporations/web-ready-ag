@@ -26,8 +26,8 @@ const SAMPLE_HTML = `<!doctype html>
 </body>
 </html>`;
 
-describe("Unified 160-Checkpoint & DAG System (unified-checkpoint-graph)", () => {
-  it("unifies 74 classic + 33 Titan + 53 Enterprise Parity = 160 unique checkpoints into a cycle-free 177-node DAG", () => {
+describe("Unified 200-Checkpoint & DAG System (unified-checkpoint-graph)", () => {
+  it("unifies 74 classic + 33 Titan + 53 Enterprise Parity + 12 Mobile + 28 AI/Benchmark = 200 unique checkpoints into a cycle-free 217-node DAG", () => {
     const classicReport = auditHtmlOffline({
       url: "https://apex.example.com/",
       html: SAMPLE_HTML,
@@ -50,14 +50,16 @@ describe("Unified 160-Checkpoint & DAG System (unified-checkpoint-graph)", () =>
       hasLlmsTxt: true,
     });
 
-    expect(UNIFIED_CHECKPOINT_COUNT).toBe(160);
-    expect(graphReport.totalCheckpoints).toBe(160);
-    expect(graphReport.rows).toHaveLength(160);
-    expect(new Set(graphReport.rows.map((r) => r.checkpoint_id)).size).toBe(160);
+    expect(UNIFIED_CHECKPOINT_COUNT).toBe(200);
+    expect(graphReport.totalCheckpoints).toBe(200);
+    expect(graphReport.rows).toHaveLength(200);
+    expect(new Set(graphReport.rows.map((r) => r.checkpoint_id)).size).toBe(200);
     expect(graphReport.cycleFree).toBe(true);
-    expect(graphReport.graph.nodeCount).toBe(177); // 160 checkpoints + 7 layers + 4 engines + 6 benchmarks
+    expect(graphReport.graph.nodeCount).toBe(217); // 200 checkpoints + 7 layers + 4 engines + 6 benchmarks
     expect(graphReport.columns).toHaveLength(16);
     expect(graphReport.columns).toEqual(AGENT_CHECKPOINT_COLUMNS);
+    expect(graphReport.mobileReport.checks).toHaveLength(12);
+    expect(graphReport.benchmarkDeltas).toHaveLength(4);
 
     // Every step_order must respect prerequisite topological ordering
     const orderById = new Map(graphReport.rows.map((r) => [r.checkpoint_id, r.step_order]));
@@ -88,11 +90,11 @@ describe("Unified 160-Checkpoint & DAG System (unified-checkpoint-graph)", () =>
 
     const csv = serializeCheckpointsCsv(r1);
     const csvLines = csv.trim().split("\n");
-    expect(csvLines).toHaveLength(161); // 1 header + 160 checkpoint rows
+    expect(csvLines).toHaveLength(201); // 1 header + 200 checkpoint rows
     expect(csvLines[0]).toBe(AGENT_CHECKPOINT_COLUMNS.join(","));
 
     const md = serializeCheckpointsMarkdown(r1);
-    expect(md).toContain("Unified 160-Checkpoint Agent Execution Runbook");
+    expect(md).toContain("Unified 200-Checkpoint Agent Execution Runbook");
     expect(md).toContain("4-Engine Benchmark Alignment (SEO / AEO / GEO / AIO)");
     expect(md).toContain("step_order | checkpoint_id | suite");
     expect(md).toContain("vercel-edge-cache-status");

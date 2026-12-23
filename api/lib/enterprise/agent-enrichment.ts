@@ -19,6 +19,7 @@ import {
   resolveVerifiedGeoWikidata,
 } from "../json-ld";
 import { mdLink } from "../llms-txt";
+import type { AuditReport } from "../seo-audit/types";
 import { generateBigQueryWarehouseSql } from "./bigquery-warehouse";
 import { buildEnterpriseRobotsTxt } from "./bot-governance";
 import {
@@ -96,6 +97,11 @@ export interface AgentEnrichmentInput extends EnterpriseParityInput {
   brandNameOverride?: string;
   referenceDateIso?: string;
   targetLocalContextTokens?: 4096 | 8192 | 32768;
+  classicReport?: AuditReport;
+  classicReportAfter?: AuditReport;
+  hasLlmsFullTxt?: boolean;
+  mobileHtml?: string;
+  mobileTtfbMs?: number;
 }
 
 export interface AgentEnrichmentPackage {
@@ -918,25 +924,16 @@ export function enrichSiteForAgents(
     url: extractedFacts.canonicalUrl,
     html: enrichedHtmlPreview,
     status: 200,
-    ttfbMs: 22,
+    ttfbMs: input.ttfbMs,
     robotsTxt,
     sitemapXml: input.sitemapXml || enrichedSitemapXml,
     llmsTxt,
     llmsFullTxt,
     llmsChunksJsonl,
     headers: {
+      ...(input.headers ?? {}),
       etag: `"${sha256Hex(enrichedHtmlPreview).slice(0, 16)}"`,
-      "cache-control": "public, s-maxage=300, max-age=300, stale-while-revalidate=86400",
-      "x-vercel-cache": "HIT",
-      "server-timing": "edge;dur=22",
-      "alt-svc": 'h3=":443"; ma=86400',
-      "content-encoding": "br",
-      vary: "Accept, Accept-Encoding",
-      "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
-      "content-security-policy": "default-src 'self'",
-      "x-content-type-options": "nosniff",
-      "referrer-policy": "strict-origin-when-cross-origin",
-      "permissions-policy": "camera=(), microphone=()",
+      vary: input.headers?.vary || "Accept, Accept-Encoding",
       "content-signal": "search=yes, ai-input=yes, ai-train=yes",
       link: '</llms.txt>; rel="llms-txt", </llms-chunks.jsonl>; rel="alternate"; type="application/jsonl", </.well-known/agent.json>; rel="agent-card", </.well-known/api-catalog>; rel="api-catalog"',
     },
@@ -972,23 +969,30 @@ export function enrichSiteForAgents(
     url: extractedFacts.canonicalUrl,
     html: input.html,
     parityReport: parityBefore,
+    classicReport: input.classicReport,
     robotsTxt: input.robotsTxt,
     sitemapXml: input.sitemapXml,
     hasLlmsTxt: Boolean(input.llmsTxt),
-    hasLlmsFullTxt: Boolean(input.llmsFullTxt),
+    hasLlmsFullTxt: Boolean(input.hasLlmsFullTxt ?? input.llmsFullTxt),
     headers: input.headers,
     ttfbMs: input.ttfbMs,
+    mobileHtml: input.mobileHtml,
+    mobileTtfbMs: input.mobileTtfbMs,
   });
 
   const unifiedGraphAfterPreview = buildUnifiedCheckpointGraph({
     url: extractedFacts.canonicalUrl,
     html: enrichedHtmlPreview,
     parityReport: parityAfterPreview,
+    classicReport: input.classicReportAfter,
     robotsTxt,
     sitemapXml: input.sitemapXml || enrichedSitemapXml,
     hasLlmsTxt: true,
     hasLlmsFullTxt: true,
-    ttfbMs: 22,
+    headers: input.headers,
+    ttfbMs: input.ttfbMs,
+    mobileHtml: input.mobileHtml,
+    mobileTtfbMs: input.mobileTtfbMs,
   });
 
   const cleanContentMd = cleanMarkdownExtracted.fullMarkdown;
