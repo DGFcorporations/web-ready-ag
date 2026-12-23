@@ -121,4 +121,72 @@ describe("tRPC Classic SEO Audit Router (seo-audit-router)", () => {
       caller.seoAudit.auditHtml({ url: "https://example.com/", html: PAGE, headers: tooManyHeaders }),
     ).rejects.toThrow();
   });
+
+  it("enforces live-audit rate limiting (C1) and marks failed HTTPS redirect probes as warn", async () => {
+    const { defaultLiveAuditGuard } = await import("../lib/rate-limit");
+    const { securityChecks } = await import("../lib/seo-audit/checks/security");
+    const { parsePage } = await import("../lib/seo-audit/parse");
+
+    defaultLiveAuditGuard.reset();
+    // Exhaust per-client window for a test IP
+    const held: Array<() => void> = [];
+    for (let i = 0; i < 10; i += 1) {
+      const slot = defaultLiveAuditGuard.acquire("198.51.100.77");
+      expect(slot.allowed).toBe(true);
+      held.push(slot.release);
+      slot.release();
+    }
+    const limitedCaller = appRouter.createCaller({
+      req: new Request("https://web-ready.ag/api/trpc", {
+        headers: { "x-forwarded-for": "198.51.100.77" },
+      }),
+      resHeaders: new Headers(),
+    });
+    await expect(
+      limitedCaller.seoAudit.runLive({ url: "https://example.com/" }),
+    ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+    defaultLiveAuditGuard.reset();
+
+    // Verify failed HTTP->HTTPS redirect probe produces warn, never false pass
+    const safePage = {
+      url: "https://example.com/",
+      status: 200,
+      ok: true,
+      headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+      redirects: [],
+      body: Buffer.from(PAGE, "utf8"),
+      bytes: Buffer.byteLength(PAGE, "utf8"),
+      wireBytes: Buffer.byteLength(PAGE, "utf8"),
+      truncated: false,
+      ttfbMs: 50,
+      totalMs: 60,
+      contentType: "text/html; charset=utf-8",
+    };
+    const parsed = parsePage(safePage);
+    const secChecks = securityChecks({
+      ...parsed,
+      page: safePage,
+      inputUrl: "https://example.com/",
+      finalUrl: new URL("https://example.com/"),
+      domain: "example.com",
+      statusCode: 200,
+      headers: safePage.headers,
+      redirects: [],
+      htmlBytes: PAGE.length,
+      ttfbMs: 50,
+      totalMs: 60,
+      robots: { found: false, blocked: false, sitemaps: [], groups: [], isAllowed: () => true },
+      sitemap: { found: false, urls: 0, sitemaps: [] },
+      llmsTxt: { found: false },
+      httpRedirect: { checked: true, redirectsToHttps: false, error: "ECONNREFUSED" },
+      tls: null,
+      dns: null,
+      assets: [],
+      brokenLinks: { checked: 0, broken: [], skipped: 0 },
+      pagespeed: null,
+      technologies: [],
+      topKeywords: [],
+    } as never);
+    expect(secChecks.find((c) => c.id === "https-redirect")?.status).toBe("warn");
+  });
 });

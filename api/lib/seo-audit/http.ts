@@ -411,7 +411,8 @@ export async function safeFetch(
     method = "GET",
     timeoutMs = 15_000,
     maxBytes = 5 * 1024 * 1024,
-    maxRedirects = 10,
+    // Reconciled with url-guard redirect hygiene budget (5 hops max vs legacy OpenSEO 10).
+    maxRedirects = 5,
     readBody = true,
     headers = {},
   } = options;

@@ -52,9 +52,11 @@ function httpsRedirectCheck(ctx: AuditContext): CheckResult {
   if (httpRedirect.error) {
     return check({
       ...base,
-      status: "pass",
+      status: "warn",
       summary:
-        "The site doesn't answer on plain HTTP, so there's no insecure version to reach.",
+        "Could not verify HTTP-to-HTTPS redirect because the plain HTTP probe failed or timed out.",
+      recommendation:
+        "Verify port 80 responds with a 301 permanent redirect to https:// (or HSTS preload is active) so visitors and crawlers never hit an unresolved HTTP connection.",
     });
   }
 

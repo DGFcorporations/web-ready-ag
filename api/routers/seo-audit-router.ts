@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery } from "../middleware";
 import { validatePublicAuditUrl, MAX_HTML_BYTES, MAX_ROBOTS_BYTES } from "../lib/url-guard";
+import { defaultLiveAuditGuard, extractClientKey } from "../lib/rate-limit";
 import {
   AuditError,
   CLASSIC_AUDIT_CHECK_COUNT,
@@ -122,9 +123,13 @@ function toTrpcError(err: unknown): TRPCError {
 
     return new TRPCError({ code, message: err.message });
   }
+  // Genericize unexpected internal errors so library parser/runtime internals are never reflected to callers.
+  if (err instanceof Error) {
+    console.error("[seo-audit-router] unexpected audit error:", err.message);
+  }
   return new TRPCError({
     code: "INTERNAL_SERVER_ERROR",
-    message: err instanceof Error ? err.message : "Classic audit failed.",
+    message: "Classic audit failed.",
   });
 }
 
@@ -158,6 +163,13 @@ export const seoAuditRouter = createRouter({
           message: validation.reason || "Blocked URL.",
         });
       }
+      const slot = defaultLiveAuditGuard.acquire(extractClientKey(ctx.req));
+      if (!slot.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: slot.reason || "Too many live audit requests.",
+        });
+      }
       try {
         const apiKey = process.env.PAGESPEED_API_KEY?.trim() || undefined;
         const pagespeed = resolvePageSpeedAccess({
@@ -174,6 +186,8 @@ export const seoAuditRouter = createRouter({
         });
       } catch (err) {
         throw toTrpcError(err);
+      } finally {
+        slot.release();
       }
     }),
 
