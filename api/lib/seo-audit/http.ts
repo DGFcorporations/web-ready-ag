@@ -12,7 +12,7 @@ import http, { type IncomingMessage, type RequestOptions } from "node:http";
 import https from "node:https";
 import net, { type LookupFunction } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
-import { isBlockedIpv4, isBlockedIpv6, validatePublicAuditUrl } from "../url-guard";
+import { MAX_REDIRECT_HOPS, isBlockedIpv4, isBlockedIpv6, validatePublicAuditUrl } from "../url-guard";
 
 export const USER_AGENT =
   process.env.WEBREADY_AUDIT_USER_AGENT ||
@@ -411,8 +411,8 @@ export async function safeFetch(
     method = "GET",
     timeoutMs = 15_000,
     maxBytes = 5 * 1024 * 1024,
-    // Reconciled with url-guard redirect hygiene budget (5 hops max vs legacy OpenSEO 10).
-    maxRedirects = 5,
+    // Reconciled exactly with shared url-guard MAX_REDIRECT_HOPS (3 hops max).
+    maxRedirects = MAX_REDIRECT_HOPS,
     readBody = true,
     headers = {},
   } = options;

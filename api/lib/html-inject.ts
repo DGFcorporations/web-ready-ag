@@ -368,7 +368,7 @@ export async function resolveRouteMeta(pathname: string): Promise<PageMeta | nul
       const description =
         page.metaDescription ||
         `Veteran-owned AI automation and Agent-Grade SEO/AEO agency serving ${page.city}, ${page.state}.`;
-      const cityWikidata = resolveCityWikidataUri(page.slug || page.city);
+      const cityWikidata = resolveCityWikidataUri(page.slug || page.city, page.state);
       const pageTitle = page.metaTitle || `AI Automation Services in ${page.city}, ${page.state}`;
       const rawUpdated =
         (page as { updatedAt?: Date | string | null; createdAt?: Date | string | null }).updatedAt ??
@@ -391,7 +391,7 @@ export async function resolveRouteMeta(pathname: string): Promise<PageMeta | nul
         url: canonical,
         name: pageTitle,
         definitionHeadline: description,
-        wikidataUri: cityWikidata,
+        wikidataUri: cityWikidata ?? undefined,
         dateModified: lastUpdated,
       });
       const locGraph = buildUnifiedGraphJsonLd([
@@ -412,13 +412,13 @@ export async function resolveRouteMeta(pathname: string): Promise<PageMeta | nul
         title: pageTitle,
         description,
         canonical,
-        wikidataUri: cityWikidata,
+        wikidataUri: cityWikidata ?? undefined,
         lastUpdated,
         summaryLead: description,
         infobox: [
           { label: "Service Market", value: `${page.city}, ${page.state}` },
           { label: "Canonical URL", value: canonical },
-          { label: "Wikidata Location Q-ID", value: cityWikidata },
+          ...(cityWikidata ? [{ label: "Wikidata Location Q-ID", value: cityWikidata }] : []),
           { label: "Target Retrieval Engines", value: "Google, Perplexity, OpenAI, Brave Search (Claude)" },
           { label: "Optimization Standard", value: "WEB-READY/AG Enterprise 4-Layer Engine" },
         ],

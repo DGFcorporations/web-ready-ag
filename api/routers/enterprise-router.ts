@@ -29,6 +29,7 @@ import {
   runEnterpriseParitySuite,
   serializeCheckpointsCsv,
   serializeCheckpointsMarkdown,
+  toPublicMlDecisionRecord,
   type ExternalEntitySourceType,
   type GeoPromptRunInput,
   type LlmEngineId,
@@ -558,11 +559,16 @@ export const enterpriseRouter = createRouter({
         llmsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
         llmsFullTxt: z.string().max(MAX_HTML_BYTES).optional(),
         llmsChunksJsonl: z.string().max(MAX_HTML_BYTES).optional(),
-        mlMode: z.enum(["off", "shadow", "live"]).default("shadow"),
+        // Owner 2A shadow lock: public procedures cannot activate "live" ML mode.
+        mlMode: z.enum(["off", "shadow"]).default("shadow"),
       }),
     )
     .mutation(({ input }) => {
-      return runEnterpriseParitySuite(input);
+      const report = runEnterpriseParitySuite(input);
+      return {
+        ...report,
+        mlDecision: toPublicMlDecisionRecord(report.mlDecision),
+      };
     }),
 
   analyzeBigQueryWarehouse: publicQuery
@@ -625,11 +631,23 @@ export const enterpriseRouter = createRouter({
         targetLocalContextTokens: z
           .union([z.literal(4096), z.literal(8192), z.literal(32768)])
           .optional(),
-        mlMode: z.enum(["off", "shadow", "live"]).default("shadow"),
+        // Owner 2A shadow lock: public procedures cannot activate "live" ML mode.
+        mlMode: z.enum(["off", "shadow"]).default("shadow"),
       }),
     )
     .mutation(({ input }) => {
-      return enrichSiteForAgents(input);
+      const bundle = enrichSiteForAgents(input);
+      return {
+        ...bundle,
+        parityBefore: {
+          ...bundle.parityBefore,
+          mlDecision: toPublicMlDecisionRecord(bundle.parityBefore.mlDecision),
+        },
+        parityAfterPreview: {
+          ...bundle.parityAfterPreview,
+          mlDecision: toPublicMlDecisionRecord(bundle.parityAfterPreview.mlDecision),
+        },
+      };
     }),
 
   enrichLiveUrlForAgents: adminQuery

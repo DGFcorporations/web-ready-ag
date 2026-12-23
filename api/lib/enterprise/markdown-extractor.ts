@@ -311,8 +311,12 @@ function buildDeterministicChunks(params: {
   let idx = 0;
 
   for (const sec of sections) {
-    const prefix = `[Entity: ${params.entity} | Section: ${sec.heading}]\n`;
-    const bodyMax = Math.max(120, maxChars - prefix.length);
+    // Hard-cap prefix labels so attacker-controlled long entity/heading text can never break <=maxChunkTokens.
+    const maxPrefixFieldChars = Math.max(16, Math.floor(maxChars * 0.12));
+    const safeEntity = params.entity.slice(0, maxPrefixFieldChars);
+    const safeHeading = sec.heading.slice(0, maxPrefixFieldChars);
+    const prefix = `[Entity: ${safeEntity} | Section: ${safeHeading}]\n`;
+    const bodyMax = Math.max(1, maxChars - prefix.length);
     const paragraphs = sec.content
       .join("\n")
       .split(/\n{2,}/)
@@ -326,8 +330,8 @@ function buildDeterministicChunks(params: {
       chunks.push({
         chunkIndex: idx++,
         url: params.url,
-        entity: params.entity,
-        heading: sec.heading,
+        entity: safeEntity,
+        heading: safeHeading,
         text: fullText,
         tokenEstimate: estimateTokens(fullText),
         charCount: fullText.length,
@@ -339,10 +343,22 @@ function buildDeterministicChunks(params: {
     for (const para of paragraphs) {
       if (para.length > bodyMax) {
         flush();
-        // Hard-slice oversized paragraphs on word boundaries without losing words
+        // Hard-slice oversized paragraphs on word boundaries; split unbroken tokens exceeding bodyMax.
         const words = para.split(/\s+/);
         let slice = "";
         for (const w of words) {
+          if (w.length > bodyMax) {
+            if (slice) {
+              acc = slice;
+              flush();
+              slice = "";
+            }
+            for (let i = 0; i < w.length; i += bodyMax) {
+              acc = w.slice(i, i + bodyMax);
+              flush();
+            }
+            continue;
+          }
           if (slice.length + w.length + 1 > bodyMax && slice.length > 0) {
             acc = slice;
             flush();

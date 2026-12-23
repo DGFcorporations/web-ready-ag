@@ -75,7 +75,9 @@ function runCheckGroup(category: CheckResult["category"], run: () => CheckResult
   try {
     return run();
   } catch (err) {
+    // Log internals server-side only; never reflect raw parser/runtime messages in public reports.
     const message = err instanceof Error ? err.message : String(err);
+    console.error(`[seo-audit] ${category} check group failed:`, message);
     return [
       {
         id: `${category}-error`,
@@ -84,7 +86,7 @@ function runCheckGroup(category: CheckResult["category"], run: () => CheckResult
         status: "fail",
         weight: 1,
         priority: "high",
-        summary: `Check group failed: ${message}`,
+        summary: `Check group "${category}" encountered an internal parser error and could not complete.`,
         recommendation: "Inspect the page HTML for malformed markup that caused a parser error.",
       },
     ];

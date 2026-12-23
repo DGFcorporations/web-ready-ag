@@ -32,41 +32,43 @@ const reportShape = z.object({
   url: z.string().min(1).max(MAX_URL_LENGTH),
   finalUrl: z.string().min(1).max(MAX_URL_LENGTH),
   domain: z.string().min(1).max(255),
-  createdAt: z.string().min(1),
+  createdAt: z.string().min(1).max(64),
   durationMs: z.number().min(0),
   score: z.number().min(0).max(100),
   grade: z.string().min(1).max(4),
-  categories: z.array(
-    z.object({
-      id: categoryIdSchema,
-      name: z.string(),
-      score: z.number().min(0).max(100),
-      grade: z.string(),
-      counts: z.object({
-        pass: z.number().int().min(0),
-        warn: z.number().int().min(0),
-        fail: z.number().int().min(0),
-        info: z.number().int().min(0),
+  categories: z
+    .array(
+      z.object({
+        id: categoryIdSchema,
+        name: z.string().max(128),
+        score: z.number().min(0).max(100),
+        grade: z.string().max(4),
+        counts: z.object({
+          pass: z.number().int().min(0),
+          warn: z.number().int().min(0),
+          fail: z.number().int().min(0),
+          info: z.number().int().min(0),
+        }),
       }),
-    }),
-  ),
+    )
+    .max(10),
   checks: z
     .array(
       z.object({
-        id: z.string(),
+        id: z.string().max(128),
         category: categoryIdSchema,
-        title: z.string(),
+        title: z.string().max(256),
         status: z.enum(["pass", "warn", "fail", "info"]),
         weight: z.number().min(0),
         priority: z.enum(["high", "medium", "low"]),
-        summary: z.string(),
-        recommendation: z.string().optional(),
+        summary: z.string().max(2048),
+        recommendation: z.string().max(2048).optional(),
       }),
     )
     .max(200),
   overview: z.object({
-    title: z.string(),
-    description: z.string(),
+    title: z.string().max(512),
+    description: z.string().max(2048),
     statusCode: z.number(),
     responseTimeMs: z.number(),
     loadTimeMs: z.number(),

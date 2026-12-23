@@ -425,10 +425,11 @@ aeoRouter.post("/api/markdown", async (c) => {
     brandName: typeof body.brandName === "string" ? body.brandName : undefined,
   });
   const accept = (c.req.header("accept") || "").toLowerCase();
+  // User-controlled dynamic extraction output must never be publicly cached.
+  c.header("Cache-Control", "private, no-store");
   if (accept.includes("text/markdown") || accept.includes("text/plain")) {
     c.header("Content-Type", "text/markdown; charset=utf-8");
     c.header("Vary", "Accept");
-    applyFastCrawlHeaders(c, extracted.fullMarkdown);
     return c.body(extracted.fullMarkdown);
   }
   return c.json(extracted);
@@ -458,12 +459,13 @@ aeoRouter.get("/api/markdown", async (c) => {
     });
     const format = (c.req.query("format") || "").toLowerCase();
     const accept = (c.req.header("accept") || "").toLowerCase();
+    // Dynamic live-fetched extraction output must never be publicly cached.
+    c.header("Cache-Control", "private, no-store");
     if (format === "json" || accept.includes("application/json")) {
       return c.json(extracted);
     }
     c.header("Content-Type", "text/markdown; charset=utf-8");
     c.header("Vary", "Accept");
-    applyFastCrawlHeaders(c, extracted.fullMarkdown);
     return c.body(extracted.fullMarkdown);
   } finally {
     slot.release();

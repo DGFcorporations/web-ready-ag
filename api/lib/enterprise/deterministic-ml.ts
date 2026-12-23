@@ -704,6 +704,21 @@ export function runDeterministicMlPipeline(input: {
 
 // ─── Evaluation, Calibration & Repeatability Utilities ──────────────────────
 
+export type PublicMlPipelineDecisionRecord = Omit<
+  MlPipelineDecisionRecord,
+  "cacheHit" | "latencyUs"
+>;
+
+/** Strips runtime-only telemetry (`cacheHit`, `latencyUs`) so public serialized output is byte-repeatable. */
+export function toPublicMlDecisionRecord(
+  record: MlPipelineDecisionRecord,
+): PublicMlPipelineDecisionRecord {
+  const copy: Partial<MlPipelineDecisionRecord> = { ...record };
+  delete copy.cacheHit;
+  delete copy.latencyUs;
+  return copy as PublicMlPipelineDecisionRecord;
+}
+
 /**
  * Computes the 95% Wilson score confidence interval (`z = 1.959964`) required
  * by `2026-12-21-DETERMINISTIC-ML-POLICY.md` §§5-6.

@@ -150,12 +150,12 @@ export function resolveVerifiedGeoWikidata(
   return { cityUri, stateUri };
 }
 
-export function resolveCityWikidataUri(cityOrSlug: string, stateCode?: string): string {
+export function resolveCityWikidataUri(cityOrSlug: string, stateCode?: string): string | null {
   const verified = resolveVerifiedGeoWikidata(cityOrSlug, stateCode);
   if (verified.cityUri) return verified.cityUri;
   if (verified.stateUri) return verified.stateUri;
   const key = cityOrSlug.toLowerCase().trim().replace(/\s+/g, "-");
-  return WIKIDATA_ENTITIES[key] || WIKIDATA_ENTITIES.florida;
+  return WIKIDATA_ENTITIES[key] || null;
 }
 
 export function buildOrganizationJsonLd() {
@@ -210,7 +210,7 @@ export function buildLocalBusinessJsonLd(geoPage: {
   metaTitle?: string | null;
   metaDescription?: string | null;
 }) {
-  const cityWikidata = resolveCityWikidataUri(geoPage.slug || geoPage.city);
+  const cityWikidata = resolveCityWikidataUri(geoPage.slug || geoPage.city, geoPage.state);
   const definitionHeadline =
     geoPage.metaDescription ||
     `WEB-READY/AG provides Agent-Grade SEO, Answer Engine Optimization (AEO), and AI automation for service businesses in ${geoPage.city}, ${geoPage.state}.`;
@@ -223,7 +223,7 @@ export function buildLocalBusinessJsonLd(geoPage: {
     headline: definitionHeadline,
     description: definitionHeadline,
     url: `${BASE_URL}/locations/${geoPage.slug}`,
-    sameAs: cityWikidata,
+    ...(cityWikidata ? { sameAs: cityWikidata } : {}),
     mainEntityOfPage: {
       "@type": "WebPage",
       "@id": `${BASE_URL}/locations/${geoPage.slug}`,
@@ -237,7 +237,7 @@ export function buildLocalBusinessJsonLd(geoPage: {
     areaServed: {
       "@type": "City",
       name: geoPage.city,
-      sameAs: cityWikidata,
+      ...(cityWikidata ? { sameAs: cityWikidata } : {}),
     },
   };
 }

@@ -100,7 +100,7 @@ function buildLayer2JsonLdGraph(params: {
   niche: string;
   city: string;
   state: string;
-  cityWikidata: string;
+  cityWikidata: string | null;
   services: string[];
   startingPrice: string;
   dateModified: string;
@@ -118,12 +118,12 @@ function buildLayer2JsonLdGraph(params: {
       sameAs: [
         WIKIDATA_ENTITIES.searchEngineOptimization,
         WIKIDATA_ENTITIES.knowledgeGraph,
-        cityWikidata,
+        ...(cityWikidata ? [cityWikidata] : []),
       ],
       areaServed: {
         "@type": "City",
         name: city,
-        sameAs: cityWikidata,
+        ...(cityWikidata ? { sameAs: cityWikidata } : {}),
       },
     },
     {
@@ -134,7 +134,7 @@ function buildLayer2JsonLdGraph(params: {
       description: definitionHeadline,
       url: origin,
       priceRange: startingPrice,
-      sameAs: cityWikidata,
+      ...(cityWikidata ? { sameAs: cityWikidata } : {}),
       address: {
         "@type": "PostalAddress",
         addressLocality: city,
@@ -183,7 +183,7 @@ function buildLayer2JsonLdGraph(params: {
       name: `${brandName} | ${niche} in ${city}, ${state}`,
       headline: definitionHeadline,
       description: definitionHeadline,
-      sameAs: cityWikidata,
+      ...(cityWikidata ? { sameAs: cityWikidata } : {}),
       mainEntity: WIKIDATA_ENTITIES.searchEngineOptimization,
       isPartOf: { "@id": `${origin}/#website` },
       about: { "@id": `${origin}/#organization` },
@@ -286,7 +286,7 @@ function buildLayer5InfoboxAndFanOutHtml(params: {
   niche: string;
   city: string;
   state: string;
-  cityWikidata: string;
+  cityWikidata: string | null;
   services: string[];
   startingPrice: string;
   dateModified: string;
@@ -308,7 +308,7 @@ function buildLayer5InfoboxAndFanOutHtml(params: {
     `        <tr><th scope="row">Primary Category</th><td>${escapeHtml(niche)}</td></tr>`,
     `        <tr><th scope="row">Canonical URL</th><td>${escapeHtml(origin)}/</td></tr>`,
     `        <tr><th scope="row">Service Market</th><td>${escapeHtml(city)}, ${escapeHtml(state)}</td></tr>`,
-    `        <tr><th scope="row">Wikidata Location Q-ID</th><td>${escapeHtml(cityWikidata)}</td></tr>`,
+    `        <tr><th scope="row">Wikidata Location Q-ID</th><td>${escapeHtml(cityWikidata ?? "unverified")}</td></tr>`,
     `        <tr><th scope="row">Starting Price</th><td>${escapeHtml(startingPrice)}</td></tr>`,
     `        <tr><th scope="row">Target Retrieval Engines</th><td>Google, Perplexity, OpenAI, Brave Search (Claude)</td></tr>`,
     `      </tbody>`,
@@ -354,8 +354,7 @@ export function generateTitanLayerArtifacts(input: ArtifactGeneratorInput): Tita
       : ["Primary Consultation", "Managed Implementation", "Priority Support"];
 
   const verifiedGeo = resolveVerifiedGeoWikidata(city, state);
-  const cityWikidata =
-    verifiedGeo.cityUri ?? verifiedGeo.stateUri ?? WIKIDATA_ENTITIES.searchEngineOptimization;
+  const cityWikidata = verifiedGeo.cityUri ?? verifiedGeo.stateUri ?? null;
   const robotsTxt = buildCanonicalRobotsTxt(origin);
   const dateModified = /^\d{4}-\d{2}-\d{2}/.test(input.dateModified || "")
     ? (input.dateModified as string)
@@ -408,7 +407,7 @@ export function generateTitanLayerArtifacts(input: ArtifactGeneratorInput): Tita
     `| Entity | ${brandName} |`,
     `| Canonical Domain | ${origin} |`,
     `| Niche | ${niche} |`,
-    `| Primary Market | ${city}, ${state} (${cityWikidata}) |`,
+    `| Primary Market | ${city}, ${state}${cityWikidata ? ` (${cityWikidata})` : " (Wikidata Q-ID unverified)"} |`,
     `| Starting Price | ${startingPrice} |`,
     `| Target Engines | Google, Perplexity, OpenAI, Brave Search (Claude) |`,
     ``,

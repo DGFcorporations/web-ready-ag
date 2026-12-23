@@ -1,3 +1,5 @@
+import http from "node:http";
+import https from "node:https";
 import { lookup } from "node:dns/promises";
 import { auditHtmlAgainstTitanStandard, type TitanAuditResult } from "./titan-engine";
 import {
@@ -358,12 +360,48 @@ export function validatePublicAuditUrl(rawInput: string): UrlValidationResult {
   return { ok: true, url: parsed, origin: parsed.origin };
 }
 
+export interface ResolvedDnsRecord {
+  address: string;
+  family: 4 | 6;
+}
+
+export function createPinnedLookupFn(
+  pinned: ResolvedDnsRecord[],
+): (
+  hostname: string,
+  options: { all?: boolean; family?: number },
+  cb: (err: NodeJS.ErrnoException | null, address: string | ResolvedDnsRecord[], family?: number) => void,
+) => void {
+  const first = pinned[0];
+  return (_hostname, opts, cb) => {
+    if (!first) {
+      cb(new Error("No validated public IP address available for pinned lookup."), "");
+      return;
+    }
+    if (opts && opts.all) {
+      cb(null, pinned.map((r) => ({ address: r.address, family: r.family })));
+      return;
+    }
+    cb(null, first.address, first.family);
+  };
+}
+
 async function verifyDnsResolutionIsPublic(
   hostname: string,
   dnsLookup?: DnsLookupFn,
-): Promise<{ ok: boolean; reason?: string }> {
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.startsWith("[")) {
-    return { ok: true };
+): Promise<{ ok: boolean; reason?: string; addresses?: ResolvedDnsRecord[] }> {
+  const cleanHost = hostname.replace(/^\[|\]$/g, "");
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(cleanHost)) {
+    if (isBlockedIpv4(cleanHost)) {
+      return { ok: false, reason: `Blocked private/metadata IPv4 ${cleanHost}.` };
+    }
+    return { ok: true, addresses: [{ address: cleanHost, family: 4 }] };
+  }
+  if (hostname.startsWith("[")) {
+    if (isBlockedIpv6(cleanHost)) {
+      return { ok: false, reason: `Blocked private/loopback IPv6 ${cleanHost}.` };
+    }
+    return { ok: true, addresses: [{ address: cleanHost, family: 6 }] };
   }
 
   const resolver: DnsLookupFn =
@@ -375,6 +413,7 @@ async function verifyDnsResolutionIsPublic(
       return { ok: false, reason: `DNS resolution returned no records for "${hostname}".` };
     }
 
+    const validated: ResolvedDnsRecord[] = [];
     for (const rec of records) {
       if (rec.family === 4 && isBlockedIpv4(rec.address)) {
         return {
@@ -388,12 +427,90 @@ async function verifyDnsResolutionIsPublic(
           reason: `Blocked DNS rebinding: "${hostname}" resolved to private/loopback IPv6 ${rec.address}.`,
         };
       }
+      if (rec.family === 4 || rec.family === 6) {
+        validated.push({ address: rec.address, family: rec.family });
+      }
     }
-    return { ok: true };
+    if (validated.length === 0) {
+      return { ok: false, reason: `DNS resolution returned no usable records for "${hostname}".` };
+    }
+    return { ok: true, addresses: validated };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { ok: false, reason: `DNS lookup failed for "${hostname}": ${msg}` };
   }
+}
+
+function pinnedNodeFetch(
+  url: URL,
+  pinned: ResolvedDnsRecord[],
+  headers: Record<string, string>,
+  remainingMs: number,
+  signal: AbortSignal,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    const client = url.protocol === "https:" ? https : http;
+    const reqOptions: http.RequestOptions & https.RequestOptions = {
+      hostname: host,
+      port: url.port || undefined,
+      path: `${url.pathname}${url.search}`,
+      method: "GET",
+      agent: false,
+      headers: {
+        ...headers,
+        Host: url.host,
+      },
+      lookup: createPinnedLookupFn(pinned) as http.RequestOptions["lookup"],
+      ...(url.protocol === "https:" ? { servername: host } : {}),
+    };
+
+    const req = client.request(reqOptions, (res) => {
+      const responseHeaders = new Headers();
+      for (const [key, value] of Object.entries(res.headers)) {
+        if (value === undefined) continue;
+        if (Array.isArray(value)) {
+          for (const item of value) responseHeaders.append(key, item);
+        } else {
+          responseHeaders.set(key, value);
+        }
+      }
+      const status = res.statusCode ?? 0;
+      const isRedirect = status >= 300 && status < 400;
+      const body = isRedirect
+        ? null
+        : new ReadableStream<Uint8Array>({
+            start(controller) {
+              res.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
+              res.on("end", () => controller.close());
+              res.on("error", (err) => controller.error(err));
+            },
+            cancel() {
+              res.destroy();
+            },
+          });
+      if (isRedirect) {
+        res.resume();
+      }
+      resolve(new Response(body, { status, headers: responseHeaders }));
+    });
+
+    const onAbort = () => {
+      req.destroy(new Error("Request aborted"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    req.setTimeout(Math.max(1, remainingMs), () => {
+      req.destroy(new Error("Request timed out"));
+    });
+    req.once("error", (err) => {
+      signal.removeEventListener("abort", onAbort);
+      reject(err);
+    });
+    req.once("close", () => {
+      signal.removeEventListener("abort", onAbort);
+    });
+    req.end();
+  });
 }
 
 async function readBoundedBody(
@@ -474,6 +591,7 @@ export async function safeFetchText(
     }
 
     // Perform DNS resolution check when using real network fetch or explicit dnsLookup
+    let pinnedAddresses: ResolvedDnsRecord[] | undefined;
     if (!options.fetchImpl || options.dnsLookup) {
       const dnsCheck = await verifyDnsResolutionIsPublic(
         validation.url.hostname,
@@ -490,6 +608,7 @@ export async function safeFetchText(
           error: dnsCheck.reason || "Blocked by DNS guard",
         };
       }
+      pinnedAddresses = dnsCheck.addresses;
     }
 
     const remainingMs = deadline - Date.now();
@@ -507,17 +626,27 @@ export async function safeFetchText(
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), remainingMs);
+    const requestHeaders = {
+      "User-Agent": uaString,
+      Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8",
+    };
 
     try {
-      const res = await fetchFn(validation.url.href, {
-        method: "GET",
-        redirect: "manual",
-        signal: controller.signal,
-        headers: {
-          "User-Agent": uaString,
-          Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8",
-        },
-      });
+      const res =
+        !options.fetchImpl && pinnedAddresses && pinnedAddresses.length > 0
+          ? await pinnedNodeFetch(
+              validation.url,
+              pinnedAddresses,
+              requestHeaders,
+              remainingMs,
+              controller.signal,
+            )
+          : await fetchFn(validation.url.href, {
+              method: "GET",
+              redirect: "manual",
+              signal: controller.signal,
+              headers: requestHeaders,
+            });
 
       const ttfbMs = Math.max(1, Date.now() - startTime);
 

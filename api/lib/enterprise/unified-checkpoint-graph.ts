@@ -510,15 +510,15 @@ function evaluateInlineTitanChecks(input: UnifiedCheckpointGraphInput): Map<stri
   const hasSameAs = /"sameAs"\s*:/i.test(html);
   const botsClean = !/Disallow:\s*\/\s*$/im.test(robots);
 
-  const vals: Record<string, boolean> = {
+  // Unmeasured runtime/crawl/contrast checks are omitted so they emit `not_applicable` instead of fabricated passes.
+  const vals: Partial<Record<string, boolean>> = {
     "titan-l1-nonempty-root-shell": html.length > 200 && !/<div\s+id=["']root["']\s*>\s*<\/div>/i.test(html),
     "titan-l1-openai-bots-allowed": botsClean,
     "titan-l1-perplexity-bot-allowed": botsClean,
     "titan-l1-claude-brave-allowed": botsClean,
     "titan-l1-query-param-crawl-fence": /Disallow:\s*\/\*\?q=\*/i.test(robots),
-    "titan-l1-edge-ttfb-under-300ms": (input.ttfbMs ?? 80) <= 300,
+    ...(input.ttfbMs != null ? { "titan-l1-edge-ttfb-under-300ms": input.ttfbMs <= 300 } : {}),
     "titan-l1-indexable-snippet-eligible": !/noindex|nosnippet/i.test(html),
-    "titan-l1-mobile-tbt-under-200ms": true,
     "titan-l2-jsonld-in-head": hasJsonLd,
     "titan-l2-wikidata-qid-triangulation": hasQid,
     "titan-l2-definition-in-headline": hasHeadline,
@@ -527,7 +527,6 @@ function evaluateInlineTitanChecks(input: UnifiedCheckpointGraphInput): Map<stri
     "titan-l3-self-referencing-canonical": /rel=["']canonical["']/i.test(html),
     "titan-l3-unique-title-and-meta": /<title[^>]*>[^<]{5,}<\/title>/i.test(html) && /name=["']description["']/i.test(html),
     "titan-l3-hub-spoke-org-website-schema": /"@type"\s*:\s*"(?:Organization|LocalBusiness|MedicalClinic|WebSite)"/i.test(html),
-    "titan-l3-zero-orphan-link-mesh": true,
     "titan-l4-structured-empirical-table": hasTable,
     "titan-l4-unhedged-summary-lead": /ag-summary-lead/i.test(html) || /<p\b[^>]*>[^<]{40,}/i.test(html),
     "titan-l4-primary-authority-citations": hasCitation,
@@ -536,19 +535,19 @@ function evaluateInlineTitanChecks(input: UnifiedCheckpointGraphInput): Map<stri
     "titan-l5-h2-pillar-headings": hasH2,
     "titan-l5-question-h3-fanout": hasQH3,
     "titan-l5-active-llms-txt-manifest": hasLlms,
-    "titan-l5-wcag-aa-contrast-compliance": true,
     "titan-l6-sameas-entity-consensus": hasSameAs,
     "titan-l6-llms-full-corpus": hasLlmsFull,
     "titan-l6-multi-engine-target-row": /Google,\s*Perplexity,\s*OpenAI,\s*Brave/i.test(html) || (hasLlms && hasJsonLd),
     "titan-l7-all-4-retrieval-engines-unblocked": botsClean,
     "titan-l7-zero-prompt-injection-cloaking": !/ignore\s+previous\s+instructions/i.test(html),
-    "titan-l7-clean-client-runtime": true,
   };
-  const l1to6 = Object.entries(vals).filter(([k]) => !k.startsWith("titan-l7-"));
-  const passRatio = l1to6.filter(([, v]) => v).length / Math.max(1, l1to6.length);
+  const l1to6 = Object.entries(vals).filter(([k, v]) => !k.startsWith("titan-l7-") && typeof v === "boolean");
+  const passRatio = l1to6.filter(([, v]) => v === true).length / Math.max(1, l1to6.length);
   vals["titan-l7-cross-layer-readiness-85pct"] = passRatio >= 0.85;
 
-  for (const [k, v] of Object.entries(vals)) map.set(k, v);
+  for (const [k, v] of Object.entries(vals)) {
+    if (typeof v === "boolean") map.set(k, v);
+  }
   return map;
 }
 
@@ -659,7 +658,8 @@ export function buildUnifiedCheckpointGraph(
 
   // 2. All 33 Titan 7-Layer Checkpoints (WebReady-AG native standard)
   for (const tc of TITAN_CANONICAL_CHECKS) {
-    const passed = titanPassMap.get(tc.id) ?? false;
+    const passed = titanPassMap.get(tc.id);
+    const isMeasured = typeof passed === "boolean";
     rawRows.push({
       checkpoint_id: tc.id,
       suite: "titan_33",
@@ -668,12 +668,16 @@ export function buildUnifiedCheckpointGraph(
       layer_name: LAYER_NAME_BY_ID.get(tc.layer) ?? `Layer ${tc.layer}`,
       primary_engine: tc.primaryEngine,
       engines: tc.engines,
-      status: passed ? "pass" : "fail",
-      score: passed ? 100 : 0,
+      status: isMeasured ? (passed ? "pass" : "fail") : "not_applicable",
+      score: isMeasured ? (passed ? 100 : 0) : null,
       weight: 2,
       priority: tc.layer <= 2 || tc.layer === 7 ? "high" : "medium",
       deterministic_goal: tc.goal,
-      measured_value: passed ? "passed" : "failed",
+      measured_value: isMeasured
+        ? passed
+          ? "passed"
+          : "failed"
+        : "unmeasured (requires live browser/crawl telemetry)",
       artifact_target: tc.artifact,
       depends_on: tc.dependsOn,
     });

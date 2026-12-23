@@ -70,7 +70,7 @@ export interface ExtractedSiteFacts {
   postalCode: string | null;
   verifiedCityWikidata: string | null;
   verifiedStateWikidata: string | null;
-  modifiedDate: string;
+  modifiedDate: string | null;
   outboundAuthorityCitations: string[];
   forms: ExtractedFormAction[];
 }
@@ -272,13 +272,13 @@ export function extractVerifiedSiteFacts(input: {
   const postalCode = cityStateMatch && cityStateMatch[3] ? cityStateMatch[3] : null;
   const verifiedGeo = resolveVerifiedGeoWikidata(city, state);
 
-  // Modified date
+  // Modified date — never fabricate a literal date when absent from source HTML or explicit caller reference.
   const timeMatch = /<time\b[^>]*\bdatetime\s*=\s*["'](\d{4}-\d{2}-\d{2})/i.exec(input.html);
   const modifiedDate =
     (timeMatch ? timeMatch[1] : null) ||
     (input.referenceDateIso && /^\d{4}-\d{2}-\d{2}$/.test(input.referenceDateIso)
       ? input.referenceDateIso
-      : "2026-12-22");
+      : null);
 
   // Outbound authority citations
   const citationMatches =
@@ -379,6 +379,15 @@ function detectMissingFactSlots(
     });
   }
 
+  if (!facts.modifiedDate) {
+    slots.push({
+      schemaType: "WebPage",
+      property: "dateModified",
+      severity: "recommended_for_llm_trust",
+      reason: "No verified <time datetime=YYYY-MM-DD> or explicit reference date was present in source HTML.",
+    });
+  }
+
   if (!/linkedin\.com|wikidata\.org|crunchbase\.com|github\.com|npiregistry/i.test(rawHtml)) {
     slots.push({
       schemaType: "Organization",
@@ -458,18 +467,7 @@ function synthesizeArchetypeJsonLdGraph(
     publisher: { "@id": orgId },
   };
 
-  const personNode: Record<string, unknown> = {
-    "@type": "Person",
-    "@id": personId,
-    name: `${facts.brandName} Editorial & Architecture Board`,
-    jobTitle: "Verified Domain Reviewer",
-    worksFor: { "@id": orgId },
-    hasCredential: {
-      "@type": "EducationalOccupationalCredential",
-      credentialCategory: "First-Party Primary Fact Verification",
-    },
-    sameAs: [`https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(facts.brandName)}`],
-  };
+  const personNode: Record<string, unknown> | null = null;
 
   const primaryEntityId = `${facts.canonicalUrl}#primary-entity`;
   let primaryNode: Record<string, unknown>;
@@ -534,9 +532,9 @@ function synthesizeArchetypeJsonLdGraph(
       "@id": primaryEntityId,
       headline: facts.summaryLead.slice(0, 160),
       name: facts.title,
-      author: { "@id": personId },
+      ...(personNode ? { author: { "@id": personId } } : {}),
       publisher: { "@id": orgId },
-      dateModified: facts.modifiedDate,
+      ...(facts.modifiedDate ? { dateModified: facts.modifiedDate } : {}),
       about: { "@type": "Thing", name: facts.brandName, sameAs: topicQid },
     };
   } else if (archetype === "ecommerce_product") {
@@ -564,7 +562,11 @@ function synthesizeArchetypeJsonLdGraph(
       headline: facts.summaryLead.slice(0, 160),
       description: facts.summaryLead,
       ...(archetype === "editorial_article"
-        ? { author: { "@id": personId }, publisher: { "@id": orgId }, dateModified: facts.modifiedDate }
+        ? {
+            ...(personNode ? { author: { "@id": personId } } : {}),
+            publisher: { "@id": orgId },
+            ...(facts.modifiedDate ? { dateModified: facts.modifiedDate } : {}),
+          }
         : { provider: { "@id": orgId } }),
     };
   }
@@ -577,11 +579,11 @@ function synthesizeArchetypeJsonLdGraph(
     headline: facts.summaryLead.slice(0, 180),
     description: facts.description,
     inLanguage: facts.lang,
-    dateModified: facts.modifiedDate,
+    ...(facts.modifiedDate ? { dateModified: facts.modifiedDate } : {}),
     isPartOf: { "@id": websiteId },
     about: { "@id": orgId },
     mainEntity: { "@id": primaryEntityId },
-    author: { "@id": personId },
+    ...(personNode ? { author: { "@id": personId } } : {}),
     citation: facts.outboundAuthorityCitations,
     speakable: {
       "@type": "SpeakableSpecification",
@@ -603,7 +605,7 @@ function synthesizeArchetypeJsonLdGraph(
   const nodes: Array<Record<string, unknown>> = [
     orgNode,
     websiteNode,
-    personNode,
+    ...(personNode ? [personNode] : []),
     primaryNode,
     webpageNode,
     breadcrumbNode,
@@ -665,7 +667,7 @@ function buildLocalLlmChunksJsonl(facts: ExtractedSiteFacts): string {
         entitySubject: facts.brandName,
         headingPath: u.headingPath,
         canonicalUrl: facts.canonicalUrl,
-        dateModified: facts.modifiedDate,
+        ...(facts.modifiedDate ? { dateModified: facts.modifiedDate } : {}),
         tokenEstimate,
         text: boundedText,
       });
@@ -730,7 +732,9 @@ export function enrichSiteForAgents(
     ...(extractedFacts.prices.length > 0
       ? [["Verified Pricing", extractedFacts.prices.join(", ")] as [string, string]]
       : []),
-    ["Last Verified", extractedFacts.modifiedDate],
+    ...(extractedFacts.modifiedDate
+      ? [["Last Verified", extractedFacts.modifiedDate] as [string, string]]
+      : []),
   ];
 
   const cleanMarkdown = [
@@ -738,8 +742,7 @@ export function enrichSiteForAgents(
     ``,
     `> ${extractedFacts.summaryLead}`,
     ``,
-    `Last Updated: ${extractedFacts.modifiedDate}`,
-    ``,
+    ...(extractedFacts.modifiedDate ? [`Last Updated: ${extractedFacts.modifiedDate}`, ``] : []),
     `## Entity Summary Infobox`,
     `| Attribute | Value |`,
     `| :--- | :--- |`,
@@ -861,7 +864,8 @@ export function enrichSiteForAgents(
     `${extractedFacts.brandName} delivers verified domain services and structured specifications at ${extractedFacts.canonicalUrl}, publishing machine-readable JSON-LD knowledge graphs, transparent facts, and fast-ingested Markdown chunks so search engines and local LLM agents retrieve exact answers without JavaScript execution.`
   );
   // Guarantee a 42-56 word pronoun-free capsule for AEO verification
-  const paddedWords = `${extractedFacts.brandName} ${faqCapsuleText} ${extractedFacts.brandName} maintains primary institutional citations, pre-rendered semantic HTML landmarks, and verified entity metadata updated on ${extractedFacts.modifiedDate} for high-precision multi-engine retrieval.`
+  const dateClause = extractedFacts.modifiedDate ? ` updated on ${extractedFacts.modifiedDate}` : "";
+  const paddedWords = `${extractedFacts.brandName} ${faqCapsuleText} ${extractedFacts.brandName} maintains primary institutional citations, pre-rendered semantic HTML landmarks, and verified entity metadata${dateClause} for high-precision multi-engine retrieval.`
     .replace(/\b(it|they|this|that)\b/gi, extractedFacts.brandName)
     .trim()
     .split(/\s+/)
@@ -896,7 +900,11 @@ export function enrichSiteForAgents(
     `        <header>`,
     `          <h1>${escapeHtml(extractedFacts.h1 || extractedFacts.title)}</h1>`,
     `          <p class="ag-summary-lead">${escapeHtml(extractedFacts.summaryLead)}</p>`,
-    `          <p>Last Updated: <time datetime="${escapeHtml(extractedFacts.modifiedDate)}">${escapeHtml(extractedFacts.modifiedDate)}</time></p>`,
+          ...(extractedFacts.modifiedDate
+            ? [
+                `          <p>Last Updated: <time datetime="${escapeHtml(extractedFacts.modifiedDate)}">${escapeHtml(extractedFacts.modifiedDate)}</time></p>`,
+              ]
+            : []),
     `        </header>`,
     `        <table class="entity-infobox" aria-label="Entity Summary Infobox">`,
     `          <tbody>`,
@@ -918,7 +926,10 @@ export function enrichSiteForAgents(
     `</html>`,
   ].join("\n");
 
-  const enrichedSitemapXml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${escapeHtml(extractedFacts.canonicalUrl)}</loc><lastmod>${escapeHtml(extractedFacts.modifiedDate)}</lastmod></url></urlset>`;
+  const lastmodXml = extractedFacts.modifiedDate
+    ? `<lastmod>${escapeHtml(extractedFacts.modifiedDate)}</lastmod>`
+    : "";
+  const enrichedSitemapXml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${escapeHtml(extractedFacts.canonicalUrl)}</loc>${lastmodXml}</url></urlset>`;
 
   const parityAfterPreview = runEnterpriseParitySuite({
     url: extractedFacts.canonicalUrl,
