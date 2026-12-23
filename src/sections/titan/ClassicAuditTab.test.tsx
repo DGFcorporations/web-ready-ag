@@ -4,7 +4,11 @@ import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/re
 import ClassicAuditTab from "./ClassicAuditTab";
 import { auditHtmlOffline } from "../../../api/lib/seo-audit";
 
-const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
+const { mutateAsync, auditHtmlAsync, compareAsync } = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  auditHtmlAsync: vi.fn(),
+  compareAsync: vi.fn(),
+}));
 
 vi.mock("@/providers/trpc", () => ({
   trpc: {
@@ -12,6 +16,20 @@ vi.mock("@/providers/trpc", () => ({
       runLive: {
         useMutation: () => ({
           mutateAsync,
+          isPending: false,
+          error: null,
+        }),
+      },
+      auditHtml: {
+        useMutation: () => ({
+          mutateAsync: auditHtmlAsync,
+          isPending: false,
+          error: null,
+        }),
+      },
+      compare: {
+        useMutation: () => ({
+          mutateAsync: compareAsync,
           isPending: false,
           error: null,
         }),
@@ -65,5 +83,19 @@ describe("ClassicAuditTab", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/Blocked URL\./);
+  });
+
+  it("supports Offline HTML Paste mode via seoAudit.auditHtml", async () => {
+    auditHtmlAsync.mockResolvedValue(report);
+    render(<ClassicAuditTab />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Offline HTML Mode/i }));
+    fireEvent.change(screen.getByLabelText(/Raw HTML Source/i), {
+      target: { value: "<!doctype html><html><body><h1>Offline</h1></body></html>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Audit Pasted HTML/i }));
+
+    await waitFor(() => expect(auditHtmlAsync).toHaveBeenCalled());
+    expect(await screen.findByText(/Classic SEO Score/i)).toBeTruthy();
   });
 });

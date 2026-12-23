@@ -1,6 +1,6 @@
 # Subsystem Contract: Enterprise Parity (BigQuery + Semrush + Ahrefs), Deterministic ML & Agent Backend Enrichment
 
-- **Status:** APPROVED (owner directive 2026-12-22 — reversible local engineering execution under Decision Doctrine §0.2; pending independent lead review & `qoder-cli` final release gate before any remote push)
+- **Status:** IMPLEMENTED (Slices 1–4 complete locally on 2026-12-22 under Decision Doctrine §0.2; pending independent lead review & `qoder-cli` final release gate before any remote push)
 - **Upstream:** `docs/plans/2026-10-23-web-ag-dominance-platform-contract.md`, `docs/architecture/agent-readiness/agent-readiness-layer.md`, `docs/architecture/multi-site-crawler/multi-site-crawler.md`, `agents/shared/doctrine/2026-12-21-DETERMINISTIC-ML-POLICY.md`
 - **Downstream consumers:** tRPC `enterprise` & `seoAudit` routers, Hono `aeoRouter`, local Node CLI (`scripts/enrich-site.ts`), React 19 Workbench UI (`src/sections/TitanEngineMatrix.tsx`, `src/sections/titan/*`), and autonomous fleet coding agents.
 - **Constraint of record:** 100% self-owned, zero paid external APIs, zero new runtime npm dependencies, zero database schema migrations.

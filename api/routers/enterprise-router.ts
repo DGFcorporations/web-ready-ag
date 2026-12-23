@@ -18,16 +18,25 @@ import {
   SEARCH_RETRIEVAL_BOTS,
   TRAINING_CRAWLER_BOTS,
   analyzeCrawlLogs,
+  analyzeBigQueryWarehouse,
   classifyAiReferralSource,
   corroborateCrossSourceEntities,
+  enrichSiteForAgents,
   evaluateEnterprise4Layers,
   evaluateGeoPromptBenchmark,
+  runEnterpriseParitySuite,
   type ExternalEntitySourceType,
   type GeoPromptRunInput,
   type LlmEngineId,
   type PromptStage,
 } from "../lib/enterprise";
-import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, probeAndAuditLiveUrl, validatePublicAuditUrl } from "../lib/url-guard";
+import {
+  MAX_HTML_BYTES,
+  MAX_ROBOTS_BYTES,
+  probeAndAuditLiveUrl,
+  safeFetchText,
+  validatePublicAuditUrl,
+} from "../lib/url-guard";
 import { crawlMultipleSites, crawlSite } from "../lib/site-crawler";
 
 const MAX_URL_LENGTH = 2048;
@@ -530,5 +539,232 @@ export const enterpriseRouter = createRouter({
         respectRobotsTxt: input.respectRobotsTxt,
         maxChildSitemaps: input.maxChildSitemaps,
       });
+    }),
+
+  runEnterpriseParityAudit: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        html: z.string().max(MAX_HTML_BYTES),
+        robotsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        sitemapXml: z.string().max(MAX_ROBOTS_BYTES * 2).optional(),
+        llmsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        llmsFullTxt: z.string().max(MAX_HTML_BYTES).optional(),
+        llmsChunksJsonl: z.string().max(MAX_HTML_BYTES).optional(),
+        mlMode: z.enum(["off", "shadow", "live"]).default("shadow"),
+      }),
+    )
+    .mutation(({ input }) => {
+      return runEnterpriseParitySuite(input);
+    }),
+
+  analyzeBigQueryWarehouse: publicQuery
+    .input(
+      z.object({
+        domain: z.string().min(1).max(255),
+        gscRows: z
+          .array(
+            z.object({
+              dataDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+              url: z.string().min(1).max(MAX_URL_LENGTH),
+              query: z.string().min(1).max(500),
+              clicks: z.number().int().min(0),
+              impressions: z.number().int().min(0),
+              avgPosition: z.number().min(1).max(500),
+              device: z.string().max(32).optional(),
+              searchAppearance: z.string().max(120).optional(),
+              country: z.string().max(12).optional(),
+            }),
+          )
+          .max(5000)
+          .optional(),
+        cruxMetrics: z
+          .object({
+            lcpP75Ms: z.number().min(0).max(60_000),
+            inpP75Ms: z.number().min(0).max(30_000),
+            clsP75: z.number().min(0).max(10),
+            ttfbP75Ms: z.number().min(0).max(60_000).optional(),
+            formFactor: z.enum(["phone", "desktop", "tablet"]).optional(),
+          })
+          .optional(),
+        aiReferrals: z
+          .array(
+            z.object({
+              sourceHost: z.string().min(1).max(120),
+              landingPath: z.string().min(1).max(500),
+              sessions: z.number().int().min(0),
+              conversions: z.number().int().min(0),
+              revenue: z.number().min(0).optional(),
+            }),
+          )
+          .max(1000)
+          .optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      return analyzeBigQueryWarehouse(input);
+    }),
+
+  enrichSiteForAgents: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        html: z.string().max(MAX_HTML_BYTES),
+        robotsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        sitemapXml: z.string().max(MAX_ROBOTS_BYTES * 2).optional(),
+        llmsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        llmsFullTxt: z.string().max(MAX_HTML_BYTES).optional(),
+        brandNameOverride: z.string().max(255).optional(),
+        targetLocalContextTokens: z
+          .union([z.literal(4096), z.literal(8192), z.literal(32768)])
+          .optional(),
+        mlMode: z.enum(["off", "shadow", "live"]).default("shadow"),
+      }),
+    )
+    .mutation(({ input }) => {
+      return enrichSiteForAgents(input);
+    }),
+
+  enrichLiveUrlForAgents: adminQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        brandNameOverride: z.string().max(255).optional(),
+        targetLocalContextTokens: z
+          .union([z.literal(4096), z.literal(8192), z.literal(32768)])
+          .optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok || !validation.origin || !validation.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      const origin = validation.origin;
+      const [pageRes, robotsRes, sitemapRes, llmsRes, llmsFullRes, chunksRes, apiCatRes, agentCardRes] =
+        await Promise.all([
+          safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES }),
+          safeFetchText(`${origin}/robots.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
+          safeFetchText(`${origin}/sitemap.xml`, { maxBytes: MAX_ROBOTS_BYTES * 2 }),
+          safeFetchText(`${origin}/llms.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
+          safeFetchText(`${origin}/llms-full.txt`, { maxBytes: MAX_HTML_BYTES }),
+          safeFetchText(`${origin}/llms-chunks.jsonl`, { maxBytes: MAX_HTML_BYTES }),
+          safeFetchText(`${origin}/.well-known/api-catalog`, { maxBytes: MAX_ROBOTS_BYTES }),
+          safeFetchText(`${origin}/.well-known/agent.json`, { maxBytes: MAX_ROBOTS_BYTES }),
+        ]);
+
+      return enrichSiteForAgents({
+        url: pageRes.finalUrl || validation.url.toString(),
+        html: pageRes.text,
+        status: pageRes.status ?? 200,
+        headers: pageRes.headers,
+        robotsTxt: robotsRes.ok ? robotsRes.text : undefined,
+        sitemapXml: sitemapRes.ok ? sitemapRes.text : undefined,
+        llmsTxt: llmsRes.ok ? llmsRes.text : undefined,
+        llmsFullTxt: llmsFullRes.ok ? llmsFullRes.text : undefined,
+        llmsChunksJsonl: chunksRes.ok ? chunksRes.text : undefined,
+        apiCatalog: {
+          status: apiCatRes.status,
+          contentType: apiCatRes.headers?.["content-type"] ?? null,
+          body: apiCatRes.text,
+          truncated: Boolean(apiCatRes.truncated),
+        },
+        agentCardJson: {
+          status: agentCardRes.status,
+          contentType: agentCardRes.headers?.["content-type"] ?? null,
+          body: agentCardRes.text,
+          truncated: Boolean(agentCardRes.truncated),
+        },
+        brandNameOverride: input.brandNameOverride,
+        targetLocalContextTokens: input.targetLocalContextTokens,
+      });
+    }),
+
+  recordEntityCorroboration: adminQuery
+    .input(
+      z.object({
+        domain: z.string().min(1).max(255),
+        sourceType: sourceTypeSchema,
+        expectedJson: z.record(z.string(), z.unknown()).optional(),
+        observedJson: z.record(z.string(), z.unknown()).optional(),
+        conflictCount: z.number().int().min(0),
+        conflictsJson: z.array(z.unknown()).max(100).optional(),
+        thirdPartyCitations90d: z.number().int().min(0).default(0),
+        favorableSentimentPct: z.number().min(0).max(100).default(0),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      await db.insert(entityCorroborations).values({
+        domain: input.domain,
+        sourceType: input.sourceType,
+        expectedJson: input.expectedJson ?? null,
+        observedJson: input.observedJson ?? null,
+        conflictCount: input.conflictCount,
+        conflictsJson: input.conflictsJson ?? [],
+        thirdPartyCitations90d: input.thirdPartyCitations90d,
+        favorableSentimentPct: input.favorableSentimentPct.toFixed(2),
+      });
+      return { recorded: true };
+    }),
+
+  recordBotProbes: adminQuery
+    .input(
+      z.object({
+        domain: z.string().min(1).max(255),
+        targetUrl: z.string().min(1).max(500),
+        probes: z
+          .array(
+            z.object({
+              bot: z.string().min(1).max(64),
+              category: z.enum(["search_retrieval", "model_training", "other"]),
+              status: z.number().int().nullable(),
+              wafBlocked: z.boolean(),
+              challengeDetected: z.boolean(),
+              robotsAllowed: z.boolean().default(true),
+              ok: z.boolean(),
+            }),
+          )
+          .min(1)
+          .max(50),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      await db.insert(botAccessProbes).values(
+        input.probes.map((p) => ({
+          domain: input.domain,
+          targetUrl: input.targetUrl,
+          botName: p.bot,
+          botCategory: p.category,
+          httpStatus: p.status,
+          wafBlocked: p.wafBlocked,
+          challengeDetected: p.challengeDetected,
+          robotsAllowed: p.robotsAllowed,
+        })),
+      );
+      return { inserted: input.probes.length };
+    }),
+
+  enqueueSchemaVerificationJob: adminQuery
+    .input(
+      z.object({
+        domain: z.string().min(1).max(255),
+        targetUrl: z.string().min(1).max(500),
+        triggerSource: z.enum(["manual", "sentinel", "ci", "cli"]).default("manual"),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      await db.insert(schemaVerificationJobs).values({
+        domain: input.domain,
+        targetUrl: input.targetUrl,
+        status: "pending",
+        triggerSource: input.triggerSource,
+      });
+      return { queued: true };
     }),
 });

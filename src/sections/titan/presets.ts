@@ -13,7 +13,8 @@ export type WorkbenchTab =
   | "generator"
   | "enterprise"
   | "classic"
-  | "crawl";
+  | "crawl"
+  | "enrichment";
 export type AuditMode = "live" | "raw";
 
 export interface ProbeTelemetry {

@@ -7,6 +7,9 @@ import type {
   CheckResult,
   DimensionScoreResult,
 } from "../../../api/lib/seo-audit/types";
+import type { compareReports } from "../../../api/lib/seo-audit/compare";
+
+type ReportComparison = ReturnType<typeof compareReports>;
 import {
   CATEGORIES,
   PRIORITY_LABEL,
@@ -118,18 +121,51 @@ export interface ClassicAuditTabProps {
 export default function ClassicAuditTab({
   initialUrl = "https://example.com/",
 }: ClassicAuditTabProps) {
+  const [mode, setMode] = useState<"live" | "offline">("live");
   const [url, setUrl] = useState(initialUrl);
+  const [offlineHtml, setOfflineHtml] = useState<string>(
+    "<!doctype html><html lang='en'><head><title>Sample Page</title></head><body><main><h1>Sample Page</h1></main></body></html>",
+  );
   const [report, setReport] = useState<AuditReport | null>(null);
+  const [previousReport, setPreviousReport] = useState<AuditReport | null>(null);
+  const [comparison, setComparison] = useState<ReportComparison | null>(null);
   const [error, setError] = useState<string | null>(null);
   const auditMutation = trpc.seoAudit.runLive.useMutation();
+  const offlineAuditMutation = trpc.seoAudit.auditHtml.useMutation();
+  const compareMutation = trpc.seoAudit.compare.useMutation();
 
   const handleRunAudit = async () => {
     setError(null);
+    setComparison(null);
     try {
       const result = await auditMutation.mutateAsync({ url });
+      if (report) setPreviousReport(report);
       setReport(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Classic audit failed.");
+    }
+  };
+
+  const handleRunOfflineAudit = async () => {
+    setError(null);
+    setComparison(null);
+    try {
+      const result = await offlineAuditMutation.mutateAsync({ url, html: offlineHtml });
+      if (report) setPreviousReport(report);
+      setReport(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Offline HTML audit failed.");
+    }
+  };
+
+  const handleCompareWithPrevious = async () => {
+    if (!previousReport || !report) return;
+    setError(null);
+    try {
+      const diff = await compareMutation.mutateAsync({ first: previousReport, second: report });
+      setComparison(diff);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Report comparison failed.");
     }
   };
 
@@ -138,12 +174,47 @@ export default function ClassicAuditTab({
   return (
     <div className="space-y-6 mb-10">
       <div className="bg-[#141414] border border-[#2A2A2A] p-6">
-        <div className="mb-6">
-          <h3 className="text-white text-[20px] font-bold">Classic 74-Check SEO Audit</h3>
-          <p className="text-[#8A8A8A] text-[13px] mt-1">
-            Tests each of the 74 checks on its own, then combines the 7 layers and 4 engines (SEO,
-            AEO, GEO and AIO) into one overall score. Separate from the Titan score.
-          </p>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-white text-[20px] font-bold">Classic 74-Check SEO Audit</h3>
+            <p className="text-[#8A8A8A] text-[13px] mt-1">
+              Tests each of the 74 checks on its own, then combines the 7 layers and 4 engines (SEO,
+              AEO, GEO and AIO) into one overall score. Separate from the Titan score.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 font-mono text-[11px]">
+            <button
+              type="button"
+              onClick={() => setMode("live")}
+              className={`px-3 py-1.5 border ${
+                mode === "live"
+                  ? "bg-[#C8A45C] text-[#0A0A0A] border-[#C8A45C] font-semibold"
+                  : "bg-[#0A0A0A] text-[#8A8A8A] border-[#2A2A2A]"
+              }`}
+            >
+              Live URL Mode
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("offline")}
+              className={`px-3 py-1.5 border ${
+                mode === "offline"
+                  ? "bg-[#C8A45C] text-[#0A0A0A] border-[#C8A45C] font-semibold"
+                  : "bg-[#0A0A0A] text-[#8A8A8A] border-[#2A2A2A]"
+              }`}
+            >
+              Offline HTML Mode
+            </button>
+            {previousReport && report && (
+              <button
+                type="button"
+                onClick={handleCompareWithPrevious}
+                className="px-3 py-1.5 border border-[#2A2A2A] bg-[#0A0A0A] text-[#C8A45C]"
+              >
+                Compare With Previous
+              </button>
+            )}
+          </div>
         </div>
         <label
           htmlFor="classic-audit-url-input"
@@ -160,21 +231,54 @@ export default function ClassicAuditTab({
             placeholder="https://example.com"
             className="flex-1 bg-[#0A0A0A] border border-[#2A2A2A] text-white px-4 py-3 font-mono text-[13px] focus:outline-none focus:border-[#C8A45C]"
           />
-          <button
-            type="button"
-            disabled={auditMutation.isPending}
-            onClick={handleRunAudit}
-            className="bg-[#C8A45C] text-[#0A0A0A] font-semibold text-[13px] px-6 py-3 hover:bg-[#D4BC7E] transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {auditMutation.isPending ? (
-              <>
-                <Loader2 size={15} className="animate-spin" /> Running Classic Audit...
-              </>
-            ) : (
-              "Run Classic 74-Check Audit"
-            )}
-          </button>
+          {mode === "live" ? (
+            <button
+              type="button"
+              disabled={auditMutation.isPending}
+              onClick={handleRunAudit}
+              className="bg-[#C8A45C] text-[#0A0A0A] font-semibold text-[13px] px-6 py-3 hover:bg-[#D4BC7E] transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {auditMutation.isPending ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" /> Running Classic Audit...
+                </>
+              ) : (
+                "Run Classic 74-Check Audit"
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={offlineAuditMutation.isPending}
+              onClick={handleRunOfflineAudit}
+              className="bg-[#C8A45C] text-[#0A0A0A] font-semibold text-[13px] px-6 py-3 hover:bg-[#D4BC7E] transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              Audit Pasted HTML
+            </button>
+          )}
         </div>
+        {mode === "offline" && (
+          <div className="mt-3">
+            <label
+              htmlFor="classic-offline-html-input"
+              className="block font-mono text-[11px] text-[#8A8A8A] uppercase mb-1"
+            >
+              Raw HTML Source
+            </label>
+            <textarea
+              id="classic-offline-html-input"
+              rows={4}
+              value={offlineHtml}
+              onChange={(e) => setOfflineHtml(e.target.value)}
+              className="w-full bg-[#0A0A0A] border border-[#2A2A2A] text-white p-3 font-mono text-[12px]"
+            />
+          </div>
+        )}
+        {comparison && (
+          <div className="mt-3 p-3 bg-[#0A0A0A] border border-[#2A2A2A] font-mono text-[12px] text-[#D1D5DB]">
+            Score Delta: {comparison.scoreChange >= 0 ? `+${comparison.scoreChange}` : comparison.scoreChange} pts
+          </div>
+        )}
         {error && (
           <div
             role="alert"

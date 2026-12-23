@@ -1,0 +1,133 @@
+/*
+ * Usage:
+ *   npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--out-dir <dir>] [--json]
+ *
+ * Self-owned local Agent Backend Enrichment & 36-Check Enterprise Parity CLI.
+ * Runs deterministic archetype classification (shadow ML), extracts verified facts,
+ * scores BigQuery/Semrush/Ahrefs/Cloud-LLM/Local-LLM parity, and optionally writes
+ * drop-in backend artifacts (`entity-graph.jsonld`, `llms.txt`, `llms-full.txt`,
+ * `llms-chunks.jsonl`, `agent.json`, `api-catalog.json`, `webmcp-tools.js`,
+ * `robots.txt`, `edge-fast-path.ts`, `bigquery-warehouse.sql`, `enriched-preview.html`).
+ */
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { enrichSiteForAgents } from "../api/lib/enterprise/agent-enrichment";
+import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, safeFetchText, validatePublicAuditUrl } from "../api/lib/url-guard";
+
+interface CliConfig {
+  url: string;
+  htmlFile?: string;
+  outDir?: string;
+  asJson: boolean;
+}
+
+function parseArgs(argv: string[]): CliConfig {
+  let url = "";
+  let htmlFile: string | undefined;
+  let outDir: string | undefined;
+  let asJson = false;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--json") {
+      asJson = true;
+    } else if (arg === "--html-file") {
+      htmlFile = argv[++i];
+    } else if (arg === "--out-dir") {
+      outDir = argv[++i];
+    } else if (arg === "--help" || arg === "-h") {
+      console.log(
+        "Usage: npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--out-dir <dir>] [--json]",
+      );
+      process.exit(0);
+    } else if (!arg.startsWith("-") && !url) {
+      url = arg;
+    } else {
+      throw new Error(`Unexpected argument: ${arg}`);
+    }
+  }
+
+  if (!url) {
+    throw new Error("A target URL is required. Pass --help for usage.");
+  }
+  return { url, htmlFile, outDir, asJson };
+}
+
+async function main() {
+  const cfg = parseArgs(process.argv.slice(2));
+  let html = "";
+  let robotsTxt: string | undefined;
+  let sitemapXml: string | undefined;
+  let llmsTxt: string | undefined;
+  let headers: Record<string, string> | undefined;
+
+  if (cfg.htmlFile) {
+    html = await readFile(cfg.htmlFile, "utf8");
+  } else {
+    const validation = validatePublicAuditUrl(cfg.url);
+    if (!validation.ok || !validation.origin || !validation.url) {
+      throw new Error(validation.reason || "Blocked URL.");
+    }
+    const [pageRes, robRes, smRes, llmsRes] = await Promise.all([
+      safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES }),
+      safeFetchText(`${validation.origin}/robots.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
+      safeFetchText(`${validation.origin}/sitemap.xml`, { maxBytes: MAX_ROBOTS_BYTES * 2 }),
+      safeFetchText(`${validation.origin}/llms.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
+    ]);
+    html = pageRes.text;
+    headers = pageRes.headers;
+    robotsTxt = robRes.ok ? robRes.text : undefined;
+    sitemapXml = smRes.ok ? smRes.text : undefined;
+    llmsTxt = llmsRes.ok ? llmsRes.text : undefined;
+  }
+
+  const pkg = enrichSiteForAgents({
+    url: cfg.url,
+    html,
+    headers,
+    robotsTxt,
+    sitemapXml,
+    llmsTxt,
+  });
+
+  if (cfg.outDir) {
+    const outRoot = path.resolve(cfg.outDir);
+    await mkdir(outRoot, { recursive: true });
+    await Promise.all([
+      writeFile(path.join(outRoot, "entity-graph.jsonld"), pkg.artifacts.jsonLdGraph, "utf8"),
+      writeFile(path.join(outRoot, "llms.txt"), pkg.artifacts.llmsTxt, "utf8"),
+      writeFile(path.join(outRoot, "llms-full.txt"), pkg.artifacts.llmsFullTxt, "utf8"),
+      writeFile(path.join(outRoot, "llms-chunks.jsonl"), pkg.artifacts.llmsChunksJsonl, "utf8"),
+      writeFile(path.join(outRoot, "agent.json"), pkg.artifacts.agentCardJson, "utf8"),
+      writeFile(path.join(outRoot, "api-catalog.json"), pkg.artifacts.apiCatalogJson, "utf8"),
+      writeFile(path.join(outRoot, "webmcp-tools.js"), pkg.artifacts.webmcpToolsJs, "utf8"),
+      writeFile(path.join(outRoot, "robots.txt"), pkg.artifacts.robotsTxt, "utf8"),
+      writeFile(path.join(outRoot, "edge-fast-path.ts"), pkg.artifacts.edgeMiddlewareTs, "utf8"),
+      writeFile(path.join(outRoot, "bigquery-warehouse.sql"), pkg.artifacts.bigquerySqlPack, "utf8"),
+      writeFile(path.join(outRoot, "enriched-preview.html"), pkg.artifacts.enrichedHtmlPreview, "utf8"),
+    ]);
+  }
+
+  if (cfg.asJson) {
+    console.log(JSON.stringify(pkg, null, 2));
+    return;
+  }
+
+  console.log(
+    `Enterprise Parity & Agent Enrichment for ${pkg.extractedFacts.canonicalUrl}:`,
+  );
+  console.log(
+    `- Archetype (rule): ${pkg.archetype.ruleArchetype} | Shadow ML (${pkg.archetype.shadow?.modelId ?? "off"}): ${pkg.archetype.shadow?.predictedArchetype ?? "off"} (p=${pkg.archetype.shadow?.topProbability ?? 0})`,
+  );
+  console.log(
+    `- Enterprise Parity Score: ${pkg.parityBefore.overallScore}/100 (${pkg.parityBefore.grade}) -> Post-Enrichment Preview: ${pkg.parityAfterPreview.overallScore}/100 (${pkg.parityAfterPreview.grade})`,
+  );
+  console.log(
+    `- Missing Required Fact Slots (never fabricated): ${pkg.missingRequiredFactSlots.length}`,
+  );
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});

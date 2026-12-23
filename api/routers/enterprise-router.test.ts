@@ -149,4 +149,74 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
+
+  it("exposes runEnterpriseParityAudit, analyzeBigQueryWarehouse, and enrichSiteForAgents and gates live/DB telemetry writes with adminQuery", async () => {
+    const publicCaller = createPublicCaller();
+    const userCaller = createRoleCaller("user");
+    const adminCaller = createRoleCaller("admin");
+
+    const parity = await publicCaller.enterprise.runEnterpriseParityAudit({
+      url: "https://austinclinic.example.com/",
+      html: "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>",
+    });
+    expect(parity.checks).toHaveLength(36);
+    expect(parity.mlDecision.mode).toBe("shadow");
+
+    const bq = await publicCaller.enterprise.analyzeBigQueryWarehouse({
+      domain: "austinclinic.example.com",
+      gscRows: [
+        {
+          dataDate: "2026-12-20",
+          url: "https://austinclinic.example.com/a",
+          query: "peptide therapy austin",
+          clicks: 15,
+          impressions: 500,
+          avgPosition: 4.5,
+        },
+        {
+          dataDate: "2026-12-20",
+          url: "https://austinclinic.example.com/b",
+          query: "peptide therapy austin",
+          clicks: 10,
+          impressions: 350,
+          avgPosition: 7.2,
+        },
+      ],
+    });
+    expect(bq.cannibalizationClusters).toHaveLength(1);
+    expect(bq.sqlPack.partitionPruningVerified).toBe(true);
+
+    const enriched = await publicCaller.enterprise.enrichSiteForAgents({
+      url: "https://austinclinic.example.com/",
+      html: "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>",
+    });
+    expect(enriched.parityAfterPreview.overallScore).toBeGreaterThan(enriched.parityBefore.overallScore);
+
+    await expect(
+      publicCaller.enterprise.enrichLiveUrlForAgents({ url: "https://example.com/" }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(
+      userCaller.enterprise.recordEntityCorroboration({
+        domain: "example.com",
+        sourceType: "gbp",
+        conflictCount: 0,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      userCaller.enterprise.recordBotProbes({
+        domain: "example.com",
+        targetUrl: "https://example.com/",
+        probes: [{ bot: "BraveBot", category: "search_retrieval", status: 200, wafBlocked: false, challengeDetected: false, ok: true }],
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      userCaller.enterprise.enqueueSchemaVerificationJob({
+        domain: "example.com",
+        targetUrl: "https://example.com/",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      adminCaller.enterprise.enrichLiveUrlForAgents({ url: "http://127.0.0.1/" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
 });
