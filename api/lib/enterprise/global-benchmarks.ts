@@ -15,6 +15,10 @@
  *   Excluded candidate (honestly recorded):
  *     - Mayo Clinic (www.mayoclinic.org) — llms.txt returned HTTP 404, no HSTS,
  *       slower TTFB (327 ms / total 460 ms).
+ *   Seven-layer rollup baselines: re-measured 2026-12-23T15:23:22Z with the same
+ *   deterministic unified checkpoint pipeline, desktop + mobile UA HTML, response
+ *   headers, robots/sitemap/llms probes, classic audit, Titan audit, and no paid APIs
+ *   (reproduce methodology with `npx tsx scripts/measure-global-benchmarks.ts`).
  */
 
 export interface GlobalBenchmarkSite {
@@ -54,6 +58,8 @@ export interface GlobalBenchmarkSite {
   blocksAllAi: boolean;
   /** Deterministic composite baseline score (0-100) from verified checks above. */
   overallScore: number;
+  layerScoresMeasuredAt: string;
+  layerScores: Array<{ layerId: number; score: number }>;
   engineScores: {
     seo: number;
     aeo: number;
@@ -63,12 +69,20 @@ export interface GlobalBenchmarkSite {
   selectionReason: string;
 }
 
+export interface BenchmarkLayerDelta {
+  layerId: number;
+  benchmarkScore: number | null;
+  clientScore: number | null;
+  delta: number | null;
+}
+
 export interface BenchmarkDeltaRow {
   id: string;
   name: string;
   url: string;
   role: "anchor" | "top3_global";
   fetchedAt: string;
+  layerScoresMeasuredAt: string;
   benchmarkScore: number;
   clientScore: number;
   scoreDelta: number;
@@ -76,6 +90,7 @@ export interface BenchmarkDeltaRow {
   aeoDelta: number;
   geoDelta: number;
   aioDelta: number;
+  layerDeltas: BenchmarkLayerDelta[];
   benchmarkMobileParity: number;
   clientMobileParity: number | null;
   mobileParityDelta: number | null;
@@ -139,6 +154,16 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     llmsBytes: 3242,
     blocksAllAi: false,
     overallScore: 95,
+    layerScoresMeasuredAt: "2026-12-23T15:23:22Z",
+    layerScores: [
+      { layerId: 1, score: 85 },
+      { layerId: 2, score: 74 },
+      { layerId: 3, score: 89 },
+      { layerId: 4, score: 63 },
+      { layerId: 5, score: 63 },
+      { layerId: 6, score: 58 },
+      { layerId: 7, score: 81 },
+    ],
     engineScores: { seo: 96, aeo: 92, geo: 94, aio: 98 },
     selectionReason:
       "Requested anchor benchmark: HTTP/3 + Brotli + HSTS preload, live /llms.txt (3,242 B), sitemap.xml 200, 1 H1, mobile parity 0.998.",
@@ -179,6 +204,16 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     llmsBytes: 17173,
     blocksAllAi: false,
     overallScore: 96,
+    layerScoresMeasuredAt: "2026-12-23T15:23:22Z",
+    layerScores: [
+      { layerId: 1, score: 84 },
+      { layerId: 2, score: 69 },
+      { layerId: 3, score: 93 },
+      { layerId: 4, score: 55 },
+      { layerId: 5, score: 68 },
+      { layerId: 6, score: 67 },
+      { layerId: 7, score: 84 },
+    ],
     engineScores: { seo: 94, aeo: 96, geo: 97, aio: 98 },
     selectionReason:
       "Top global #1: HTTP/3 + Brotli + HSTS + CSP, live /llms.txt (17,173 B), 3 JSON-LD blocks, sitemap.xml 200, mobile parity 1.000.",
@@ -219,6 +254,16 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     llmsBytes: 15689,
     blocksAllAi: false,
     overallScore: 93,
+    layerScoresMeasuredAt: "2026-12-23T15:23:22Z",
+    layerScores: [
+      { layerId: 1, score: 79 },
+      { layerId: 2, score: 73 },
+      { layerId: 3, score: 91 },
+      { layerId: 4, score: 49 },
+      { layerId: 5, score: 63 },
+      { layerId: 6, score: 54 },
+      { layerId: 7, score: 76 },
+    ],
     engineScores: { seo: 90, aeo: 95, geo: 95, aio: 93 },
     selectionReason:
       "Top global #2: fastest total load (211 ms), Brotli + HSTS + CSP, live /llms.txt (15,689 B), 3 JSON-LD blocks, 1 H1, mobile parity 1.000.",
@@ -259,6 +304,16 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     llmsBytes: 69815,
     blocksAllAi: false,
     overallScore: 92,
+    layerScoresMeasuredAt: "2026-12-23T15:23:22Z",
+    layerScores: [
+      { layerId: 1, score: 82 },
+      { layerId: 2, score: 75 },
+      { layerId: 3, score: 91 },
+      { layerId: 4, score: 59 },
+      { layerId: 5, score: 67 },
+      { layerId: 6, score: 54 },
+      { layerId: 7, score: 77 },
+    ],
     engineScores: { seo: 89, aeo: 94, geo: 94, aio: 92 },
     selectionReason:
       "Top global #3: largest live /llms.txt (69,815 B), fastest mobile TTFB (46 ms), HSTS + CSP, gzip, mobile parity 1.000.",
@@ -268,6 +323,7 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
 export function computeBenchmarkDeltas(input: {
   clientScore: number;
   engines: { seo: number; aeo: number; geo: number; aio: number };
+  layers: Array<{ layerId: number; score: number }>;
   clientMobileParity?: number | null;
   clientTtfbMs?: number | null;
 }): BenchmarkDeltaRow[] {
@@ -279,6 +335,7 @@ export function computeBenchmarkDeltas(input: {
     url: b.url,
     role: b.role,
     fetchedAt: b.fetchedAt,
+    layerScoresMeasuredAt: b.layerScoresMeasuredAt,
     benchmarkScore: b.overallScore,
     clientScore: input.clientScore,
     scoreDelta: input.clientScore - b.overallScore,
@@ -286,6 +343,20 @@ export function computeBenchmarkDeltas(input: {
     aeoDelta: input.engines.aeo - b.engineScores.aeo,
     geoDelta: input.engines.geo - b.engineScores.geo,
     aioDelta: input.engines.aio - b.engineScores.aio,
+    layerDeltas: Array.from({ length: 7 }, (_, idx) => {
+      const layerId = idx + 1;
+      const clientLayerScore = input.layers.find((l) => l.layerId === layerId)?.score ?? null;
+      const benchmarkLayerScore = b.layerScores.find((ls) => ls.layerId === layerId)?.score ?? null;
+      return {
+        layerId,
+        benchmarkScore: benchmarkLayerScore,
+        clientScore: clientLayerScore,
+        delta:
+          benchmarkLayerScore !== null && clientLayerScore !== null
+            ? clientLayerScore - benchmarkLayerScore
+            : null,
+      };
+    }),
     benchmarkMobileParity: b.mobileParityRatio,
     clientMobileParity: parity,
     mobileParityDelta:

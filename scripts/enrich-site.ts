@@ -7,54 +7,17 @@
  * scores BigQuery/Semrush/Ahrefs/Cloud-LLM/Local-LLM parity, and optionally writes
  * drop-in backend artifacts (`entity-graph.jsonld`, `llms.txt`, `llms-full.txt`,
  * `llms-chunks.jsonl`, `agent.json`, `api-catalog.json`, `webmcp-tools.js`,
- * `robots.txt`, `edge-fast-path.ts`, `bigquery-warehouse.sql`, `enriched-preview.html`).
+ * `robots.txt`, `edge-fast-path.ts`, `bigquery-warehouse.sql`, `enriched-preview.html`,
+ * `client-report.html`, verified `client-report.pdf`, `site-audit-results.sql`,
+ * `required-findings.json`, and `required-findings.md`).
  */
-import { execFile } from "node:child_process";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { enrichSiteForAgents } from "../api/lib/enterprise/agent-enrichment";
 import { generatePerSiteSql, renderClientReportHtml } from "../api/lib/enterprise/client-report";
 import { auditHtmlOffline } from "../api/lib/seo-audit";
+import { renderPdfFromHtml } from "./pdf-export";
 import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, safeFetchText, validatePublicAuditUrl } from "../api/lib/url-guard";
-
-const execFileAsync = promisify(execFile);
-
-async function findBrowserBinary(): Promise<string | null> {
-  for (const bin of ["/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium-browser"]) {
-    try {
-      await access(bin);
-      return bin;
-    } catch {
-      // try next
-    }
-  }
-  return null;
-}
-
-async function renderPdfFromHtml(htmlPath: string, pdfPath: string): Promise<{ ok: boolean; browser?: string; error?: string }> {
-  const browser = await findBrowserBinary();
-  if (!browser) {
-    return { ok: false, error: "No installed chromium/google-chrome binary found." };
-  }
-  try {
-    await execFileAsync(
-      browser,
-      [
-        "--headless",
-        "--disable-gpu",
-        "--no-sandbox",
-        "--no-pdf-header-footer",
-        `--print-to-pdf=${pdfPath}`,
-        `file://${htmlPath}`,
-      ],
-      { timeout: 30_000 },
-    );
-    return { ok: true, browser };
-  } catch (err) {
-    return { ok: false, browser, error: err instanceof Error ? err.message : String(err) };
-  }
-}
 
 interface CliConfig {
   url: string;
@@ -106,6 +69,9 @@ async function main() {
   let sitemapXml: string | undefined;
   let llmsTxt: string | undefined;
   let headers: Record<string, string> | undefined;
+  let ttfbMs: number | undefined;
+  let mobileHtml: string | undefined;
+  let mobileTtfbMs: number | undefined;
 
   if (cfg.htmlFile) {
     html = await readFile(cfg.htmlFile, "utf8");
@@ -114,14 +80,20 @@ async function main() {
     if (!validation.ok || !validation.origin || !validation.url) {
       throw new Error(validation.reason || "Blocked URL.");
     }
-    const [pageRes, robRes, smRes, llmsRes] = await Promise.all([
+    const mobileUserAgent =
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 WebReadyAG-MobileAudit/1.0";
+    const [pageRes, mobilePageRes, robRes, smRes, llmsRes] = await Promise.all([
       safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES }),
+      safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES, userAgent: mobileUserAgent }),
       safeFetchText(`${validation.origin}/robots.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
       safeFetchText(`${validation.origin}/sitemap.xml`, { maxBytes: MAX_ROBOTS_BYTES * 2 }),
       safeFetchText(`${validation.origin}/llms.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
     ]);
     html = pageRes.text;
     headers = pageRes.headers;
+    ttfbMs = pageRes.status === null ? undefined : pageRes.ttfbMs;
+    mobileHtml = mobilePageRes.ok ? mobilePageRes.text : undefined;
+    mobileTtfbMs = mobilePageRes.status === null ? undefined : mobilePageRes.ttfbMs;
     robotsTxt = robRes.ok ? robRes.text : undefined;
     sitemapXml = smRes.ok ? smRes.text : undefined;
     llmsTxt = llmsRes.ok ? llmsRes.text : undefined;
@@ -130,18 +102,35 @@ async function main() {
   const classicReport = auditHtmlOffline({
     url: cfg.url,
     html,
+    headers,
     robotsTxt,
     hasLlmsTxt: Boolean(llmsTxt),
+    ttfbMs,
   });
 
-  const pkg = enrichSiteForAgents({
+  const enrichmentInput = {
     url: cfg.url,
     html,
     headers,
     robotsTxt,
     sitemapXml,
     llmsTxt,
+    ttfbMs,
+    mobileHtml,
+    mobileTtfbMs,
     classicReport,
+  };
+  const firstPass = enrichSiteForAgents(enrichmentInput);
+  const classicReportAfter = auditHtmlOffline({
+    url: firstPass.extractedFacts.canonicalUrl,
+    html: firstPass.artifacts.enrichedHtmlPreview,
+    robotsTxt: firstPass.artifacts.robotsTxt,
+    hasLlmsTxt: true,
+    ttfbMs,
+  });
+  const pkg = enrichSiteForAgents({
+    ...enrichmentInput,
+    classicReportAfter,
   });
 
   if (cfg.outDir) {
@@ -163,20 +152,28 @@ async function main() {
       writeFile(path.join(outRoot, "robots.txt"), pkg.artifacts.robotsTxt, "utf8"),
       writeFile(path.join(outRoot, "edge-fast-path.ts"), pkg.artifacts.edgeMiddlewareTs, "utf8"),
       writeFile(path.join(outRoot, "bigquery-warehouse.sql"), pkg.artifacts.bigquerySqlPack, "utf8"),
-      writeFile(path.join(outRoot, "site-results.sql"), siteResultsSql, "utf8"),
+      writeFile(path.join(outRoot, "site-audit-results.sql"), siteResultsSql, "utf8"),
       writeFile(path.join(outRoot, "checkpoint-graph.json"), pkg.artifacts.checkpointGraphJson, "utf8"),
       writeFile(path.join(outRoot, "agent-checkpoints.csv"), pkg.artifacts.agentCheckpointsCsv, "utf8"),
       writeFile(path.join(outRoot, "agent-runbook.md"), pkg.artifacts.agentRunbookMd, "utf8"),
+      writeFile(path.join(outRoot, "required-findings.json"), pkg.artifacts.requiredFindingsJson, "utf8"),
+      writeFile(path.join(outRoot, "required-findings.md"), pkg.artifacts.requiredFindingsMd, "utf8"),
       writeFile(path.join(outRoot, "enriched-preview.html"), pkg.artifacts.enrichedHtmlPreview, "utf8"),
       writeFile(htmlReportPath, clientReportHtml, "utf8"),
     ]);
     const pdfRes = await renderPdfFromHtml(htmlReportPath, pdfReportPath);
+    if (!pdfRes.ok && pdfRes.browser) {
+      throw new Error(`PDF export failed verification: ${pdfRes.error}`);
+    }
     if (!cfg.asJson && !cfg.markdownOnly) {
       console.log(
         pdfRes.ok
-          ? `- PDF Export: ${pdfReportPath} (via ${pdfRes.browser})`
+          ? `- PDF Export: ${pdfReportPath} (via ${pdfRes.browser}, ${pdfRes.bytes} bytes, %PDF- verified)`
           : `- PDF Export: skipped (${pdfRes.error})`,
       );
+      console.log(`- Required Findings JSON: ${path.join(outRoot, "required-findings.json")}`);
+      console.log(`- Required Findings Markdown: ${path.join(outRoot, "required-findings.md")}`);
+      console.log(`- Per-Site SQL: ${path.join(outRoot, "site-audit-results.sql")}`);
     }
   }
 

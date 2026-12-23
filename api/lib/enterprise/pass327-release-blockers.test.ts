@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createPinnedLookupFn, MAX_REDIRECT_HOPS } from "../url-guard";
 import { resolveCityWikidataUri } from "../json-ld";
@@ -127,4 +129,29 @@ describe("pass327 release-blocker regressions", () => {
       expect(chunk.tokenEstimate).toBeLessThanOrEqual(384);
     }
   });
+
+  it("prevents regression to assumed TTFB, literal unmeasured Titan passes, or hardcoded Vercel after headers", () => {
+    const graphSource = readFileSync(path.join(process.cwd(), "api/lib/enterprise/unified-checkpoint-graph.ts"), "utf8");
+    const enrichmentSource = readFileSync(path.join(process.cwd(), "api/lib/enterprise/agent-enrichment.ts"), "utf8");
+    expect(graphSource).not.toContain("ttfbMs ?? 80");
+    for (const id of [
+      "titan-l1-mobile-tbt-under-200ms",
+      "titan-l3-zero-orphan-link-mesh",
+      "titan-l5-wcag-aa-contrast-compliance",
+      "titan-l7-clean-client-runtime",
+    ]) {
+      expect(graphSource).not.toContain(`"${id}": true`);
+      expect(graphSource).not.toContain(`${id}: true`);
+    }
+    for (const forbidden of [
+      'ttfbMs: 22',
+      '"x-vercel-cache": "HIT"',
+      'edge;dur=22',
+      'h3=":443"',
+      '"content-encoding": "br"',
+    ]) {
+      expect(enrichmentSource).not.toContain(forbidden);
+    }
+  });
+
 });

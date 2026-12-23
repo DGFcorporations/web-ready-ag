@@ -169,15 +169,23 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
     expect(extractedMd.fullMarkdown).toContain("# Austin Longevity Clinic");
     expect(extractedMd.chunks.length).toBeGreaterThan(0);
 
+    const sampleHtml = "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title><meta name='viewport' content='width=device-width, initial-scale=1'></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>";
     const unified = await publicCaller.enterprise.runUnifiedCheckpointGraph({
       url: "https://austinclinic.example.com/",
-      html: "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>",
+      html: sampleHtml,
+      ttfbMs: 180,
+      mobileHtml: sampleHtml,
+      mobileTtfbMs: 190,
     });
     expect(unified.report.totalCheckpoints).toBe(200);
     expect(unified.report.cycleFree).toBe(true);
     expect(unified.report.graph.nodeCount).toBe(217);
     expect(unified.csv.trim().split("\n")).toHaveLength(201);
     expect(unified.markdownRunbook).toContain("Unified 200-Checkpoint Agent Execution Runbook");
+    expect(unified.report.mobileReport.mobileParityRatio).toBe(1);
+    expect(unified.report.mobileReport.checks.find((c) => c.id === "mob-cwv-ttfb")?.status).toBe("pass");
+    expect(JSON.parse(unified.requiredFindingsJson).findings).toHaveLength(200);
+    expect(unified.requiredFindingsMd).toContain("| step | id | suite | layer | engine | status | measured value | evidence | reason | remediation |");
 
     const bq = await publicCaller.enterprise.analyzeBigQueryWarehouse({
       domain: "austinclinic.example.com",
@@ -205,9 +213,17 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
 
     const enriched = await publicCaller.enterprise.enrichSiteForAgents({
       url: "https://austinclinic.example.com/",
-      html: "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>",
+      html: sampleHtml,
+      ttfbMs: 180,
+      mobileHtml: sampleHtml,
+      mobileTtfbMs: 190,
     });
     expect(enriched.parityAfterPreview.overallScore).toBeGreaterThan(enriched.parityBefore.overallScore);
+    expect(enriched.unifiedGraphBefore.mobileReport.mobileParityRatio).toBe(1);
+    expect(JSON.parse(enriched.artifacts.requiredFindingsJson).findings).toHaveLength(200);
+    const fallbackMarker = "classic audit report unavailable; deterministic inline fallback";
+    expect(enriched.unifiedGraphBefore.rows.filter((r) => r.suite === "classic_74").some((r) => r.measured_value.includes(fallbackMarker))).toBe(false);
+    expect(enriched.unifiedGraphAfterPreview.rows.filter((r) => r.suite === "classic_74").some((r) => r.measured_value.includes(fallbackMarker))).toBe(false);
 
     await expect(
       publicCaller.enterprise.enrichLiveUrlForAgents({ url: "https://example.com/" }),

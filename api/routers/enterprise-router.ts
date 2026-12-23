@@ -19,6 +19,7 @@ import {
   TRAINING_CRAWLER_BOTS,
   analyzeCrawlLogs,
   analyzeBigQueryWarehouse,
+  buildRequiredFindings,
   buildUnifiedCheckpointGraph,
   classifyAiReferralSource,
   corroborateCrossSourceEntities,
@@ -29,6 +30,8 @@ import {
   runEnterpriseParitySuite,
   serializeCheckpointsCsv,
   serializeCheckpointsMarkdown,
+  serializeRequiredFindingsJson,
+  serializeRequiredFindingsMarkdown,
   toPublicMlDecisionRecord,
   type ExternalEntitySourceType,
   type GeoPromptRunInput,
@@ -627,6 +630,10 @@ export const enterpriseRouter = createRouter({
         sitemapXml: z.string().max(MAX_ROBOTS_BYTES * 2).optional(),
         llmsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
         llmsFullTxt: z.string().max(MAX_HTML_BYTES).optional(),
+        headers: z.record(z.string().max(128), z.string().max(4096)).optional(),
+        ttfbMs: z.number().min(0).max(60_000).optional(),
+        mobileHtml: z.string().max(MAX_HTML_BYTES).optional(),
+        mobileTtfbMs: z.number().min(0).max(60_000).optional(),
         brandNameOverride: z.string().max(255).optional(),
         targetLocalContextTokens: z
           .union([z.literal(4096), z.literal(8192), z.literal(32768)])
@@ -636,7 +643,30 @@ export const enterpriseRouter = createRouter({
       }),
     )
     .mutation(({ input }) => {
-      const bundle = enrichSiteForAgents(input);
+      const classicReport = auditHtmlOffline({
+        url: input.url,
+        html: input.html,
+        headers: input.headers,
+        robotsTxt: input.robotsTxt,
+        hasLlmsTxt: Boolean(input.llmsTxt),
+        ttfbMs: input.ttfbMs,
+      });
+      const firstPass = enrichSiteForAgents({
+        ...input,
+        classicReport,
+      });
+      const classicReportAfter = auditHtmlOffline({
+        url: firstPass.extractedFacts.canonicalUrl,
+        html: firstPass.artifacts.enrichedHtmlPreview,
+        robotsTxt: firstPass.artifacts.robotsTxt,
+        hasLlmsTxt: true,
+        ttfbMs: input.ttfbMs,
+      });
+      const bundle = enrichSiteForAgents({
+        ...input,
+        classicReport,
+        classicReportAfter,
+      });
       return {
         ...bundle,
         parityBefore: {
@@ -677,9 +707,15 @@ export const enterpriseRouter = createRouter({
       }
       try {
       const origin = validation.origin;
-      const [pageRes, robotsRes, sitemapRes, llmsRes, llmsFullRes, chunksRes, apiCatRes, agentCardRes] =
+      const mobileUserAgent =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 WebReadyAG-MobileAudit/1.0";
+      const [pageRes, mobilePageRes, robotsRes, sitemapRes, llmsRes, llmsFullRes, chunksRes, apiCatRes, agentCardRes] =
         await Promise.all([
           safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES }),
+          safeFetchText(validation.url.toString(), {
+            maxBytes: MAX_HTML_BYTES,
+            userAgent: mobileUserAgent,
+          }),
           safeFetchText(`${origin}/robots.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
           safeFetchText(`${origin}/sitemap.xml`, { maxBytes: MAX_ROBOTS_BYTES * 2 }),
           safeFetchText(`${origin}/llms.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
@@ -689,12 +725,26 @@ export const enterpriseRouter = createRouter({
           safeFetchText(`${origin}/.well-known/agent.json`, { maxBytes: MAX_ROBOTS_BYTES }),
         ]);
 
-      return enrichSiteForAgents({
-        url: pageRes.finalUrl || validation.url.toString(),
+      const finalUrl = pageRes.finalUrl || validation.url.toString();
+      const robotsTxt = robotsRes.ok ? robotsRes.text : undefined;
+      const classicReport = auditHtmlOffline({
+        url: finalUrl,
+        html: pageRes.text,
+        headers: pageRes.headers,
+        robotsTxt,
+        hasLlmsTxt: llmsRes.ok,
+        ttfbMs: pageRes.status === null ? undefined : pageRes.ttfbMs,
+      });
+      const enrichmentInput = {
+        url: finalUrl,
         html: pageRes.text,
         status: pageRes.status ?? 200,
         headers: pageRes.headers,
-        robotsTxt: robotsRes.ok ? robotsRes.text : undefined,
+        ttfbMs: pageRes.status === null ? undefined : pageRes.ttfbMs,
+        mobileHtml: mobilePageRes.ok ? mobilePageRes.text : undefined,
+        mobileTtfbMs: mobilePageRes.status === null ? undefined : mobilePageRes.ttfbMs,
+        robotsTxt,
+        classicReport,
         sitemapXml: sitemapRes.ok ? sitemapRes.text : undefined,
         llmsTxt: llmsRes.ok ? llmsRes.text : undefined,
         llmsFullTxt: llmsFullRes.ok ? llmsFullRes.text : undefined,
@@ -713,6 +763,18 @@ export const enterpriseRouter = createRouter({
         },
         brandNameOverride: input.brandNameOverride,
         targetLocalContextTokens: input.targetLocalContextTokens,
+      };
+      const firstPass = enrichSiteForAgents(enrichmentInput);
+      const classicReportAfter = auditHtmlOffline({
+        url: firstPass.extractedFacts.canonicalUrl,
+        html: firstPass.artifacts.enrichedHtmlPreview,
+        robotsTxt: firstPass.artifacts.robotsTxt,
+        hasLlmsTxt: true,
+        ttfbMs: enrichmentInput.ttfbMs,
+      });
+      return enrichSiteForAgents({
+        ...enrichmentInput,
+        classicReportAfter,
       });
       } finally {
         slot.release();
@@ -797,6 +859,8 @@ export const enterpriseRouter = createRouter({
         hasLlmsTxt: z.boolean().optional(),
         hasLlmsFullTxt: z.boolean().optional(),
         ttfbMs: z.number().min(0).max(60_000).optional(),
+        mobileHtml: z.string().max(MAX_HTML_BYTES).optional(),
+        mobileTtfbMs: z.number().min(0).max(60_000).optional(),
       }),
     )
     .mutation(({ input }) => {
@@ -837,11 +901,16 @@ export const enterpriseRouter = createRouter({
         hasLlmsFullTxt: input.hasLlmsFullTxt,
         headers: input.headers,
         ttfbMs: input.ttfbMs,
+        mobileHtml: input.mobileHtml,
+        mobileTtfbMs: input.mobileTtfbMs,
       });
+      const requiredFindings = buildRequiredFindings(report);
       return {
         report,
         csv: serializeCheckpointsCsv(report),
         markdownRunbook: serializeCheckpointsMarkdown(report),
+        requiredFindingsJson: serializeRequiredFindingsJson(requiredFindings),
+        requiredFindingsMd: serializeRequiredFindingsMarkdown(requiredFindings),
       };
     }),
 

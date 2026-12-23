@@ -6,6 +6,7 @@
  */
 
 import { US_METRO_WIKIDATA, US_STATE_WIKIDATA, resolveVerifiedGeoWikidata } from "../json-ld";
+import { gradeFor as gradeForScore } from "../seo-audit/grades";
 import { lintLlmsTxt } from "../llms-txt";
 import { auditAeoRagArchitecture } from "./aeo-rag-auditor";
 import { auditAgentReadiness } from "./agent-readiness";
@@ -169,18 +170,6 @@ const ALL_GEO_QIDS = new Set(
     u.split("/").pop()!.toUpperCase(),
   ),
 );
-
-function gradeForScore(score: number): string {
-  if (score >= 95) return "A+";
-  if (score >= 90) return "A";
-  if (score >= 85) return "A-";
-  if (score >= 80) return "B+";
-  if (score >= 75) return "B";
-  if (score >= 70) return "B-";
-  if (score >= 60) return "C";
-  if (score >= 50) return "D";
-  return "F";
-}
 
 function getHeader(headers: Record<string, string> | undefined, name: string): string | undefined {
   if (!headers) return undefined;

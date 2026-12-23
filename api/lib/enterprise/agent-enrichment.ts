@@ -34,6 +34,11 @@ import {
 } from "./parity-suite";
 import { extractCleanMarkdown, type CleanMarkdownResult } from "./markdown-extractor";
 import {
+  buildRequiredFindings,
+  serializeRequiredFindingsJson,
+  serializeRequiredFindingsMarkdown,
+} from "./required-findings";
+import {
   buildUnifiedCheckpointGraph,
   serializeCheckpointsCsv,
   serializeCheckpointsMarkdown,
@@ -125,6 +130,8 @@ export interface AgentEnrichmentPackage {
     checkpointGraphJson: string;
     agentCheckpointsCsv: string;
     agentRunbookMd: string;
+    requiredFindingsJson: string;
+    requiredFindingsMd: string;
     enrichedHtmlPreview: string;
   };
   prioritizedActions: RankedRemediationAction[];
@@ -931,6 +938,14 @@ export function enrichSiteForAgents(
     : "";
   const enrichedSitemapXml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${escapeHtml(extractedFacts.canonicalUrl)}</loc>${lastmodXml}</url></urlset>`;
 
+  const enrichedPreviewHeaders = {
+    ...(input.headers ?? {}),
+    etag: `"${sha256Hex(enrichedHtmlPreview).slice(0, 16)}"`,
+    vary: input.headers?.vary || "Accept, Accept-Encoding",
+    "content-signal": "search=yes, ai-input=yes, ai-train=yes",
+    link: '</llms.txt>; rel="llms-txt", </llms-chunks.jsonl>; rel="alternate"; type="application/jsonl", </.well-known/agent.json>; rel="agent-card", </.well-known/api-catalog>; rel="api-catalog"',
+  };
+
   const parityAfterPreview = runEnterpriseParitySuite({
     url: extractedFacts.canonicalUrl,
     html: enrichedHtmlPreview,
@@ -941,13 +956,7 @@ export function enrichSiteForAgents(
     llmsTxt,
     llmsFullTxt,
     llmsChunksJsonl,
-    headers: {
-      ...(input.headers ?? {}),
-      etag: `"${sha256Hex(enrichedHtmlPreview).slice(0, 16)}"`,
-      vary: input.headers?.vary || "Accept, Accept-Encoding",
-      "content-signal": "search=yes, ai-input=yes, ai-train=yes",
-      link: '</llms.txt>; rel="llms-txt", </llms-chunks.jsonl>; rel="alternate"; type="application/jsonl", </.well-known/agent.json>; rel="agent-card", </.well-known/api-catalog>; rel="api-catalog"',
-    },
+    headers: enrichedPreviewHeaders,
     markdownNegotiation: {
       supported: true,
       body: cleanMarkdown,
@@ -1000,9 +1009,9 @@ export function enrichSiteForAgents(
     sitemapXml: input.sitemapXml || enrichedSitemapXml,
     hasLlmsTxt: true,
     hasLlmsFullTxt: true,
-    headers: input.headers,
+    headers: enrichedPreviewHeaders,
     ttfbMs: input.ttfbMs,
-    mobileHtml: input.mobileHtml,
+    mobileHtml: enrichedHtmlPreview,
     mobileTtfbMs: input.mobileTtfbMs,
   });
 
@@ -1010,6 +1019,9 @@ export function enrichSiteForAgents(
   const checkpointGraphJson = JSON.stringify(unifiedGraphBefore, null, 2);
   const agentCheckpointsCsv = serializeCheckpointsCsv(unifiedGraphBefore);
   const agentRunbookMd = serializeCheckpointsMarkdown(unifiedGraphBefore);
+  const requiredFindings = buildRequiredFindings(unifiedGraphBefore);
+  const requiredFindingsJson = serializeRequiredFindingsJson(requiredFindings);
+  const requiredFindingsMd = serializeRequiredFindingsMarkdown(requiredFindings);
 
   const checkLookup = new Map(parityBefore.checks.map((c) => [c.id, c]));
   const prioritizedActions: RankedRemediationAction[] = archetype.activeRankedChecks
@@ -1048,6 +1060,8 @@ export function enrichSiteForAgents(
       checkpointGraphJson,
       agentCheckpointsCsv,
       agentRunbookMd,
+      requiredFindingsJson,
+      requiredFindingsMd,
       enrichedHtmlPreview,
     },
     prioritizedActions,

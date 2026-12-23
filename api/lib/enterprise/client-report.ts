@@ -4,6 +4,7 @@
  */
 import type { AgentEnrichmentPackage } from "./agent-enrichment";
 import { GLOBAL_BENCHMARK_EXCLUDED, GLOBAL_BENCHMARKS_FETCHED_AT } from "./global-benchmarks";
+import { buildRequiredFindings } from "./required-findings";
 
 function escHtml(v: unknown): string {
   return String(v ?? "")
@@ -16,7 +17,7 @@ function escHtml(v: unknown): string {
 
 function sqlStr(v: unknown): string {
   if (v === null || v === undefined) return "NULL";
-  return `'${String(v).replace(/'/g, "''").replace(/\\/g, "\\\\").replace(/\0/g, "")}'`;
+  return `'${String(v).replace(/'/g, "''").replace(/\0/g, "")}'`;
 }
 
 function sqlNum(v: number | null | undefined): string {
@@ -56,7 +57,10 @@ export function generatePerSiteSql(pkg: AgentEnrichmentPackage, generatedAt = ne
     `  grade VARCHAR(4) NOT NULL,`,
     `  mobile_score INT NOT NULL,`,
     `  mobile_parity_ratio DECIMAL(6,3),`,
-    `  graph_sha256 VARCHAR(64) NOT NULL`,
+    `  graph_sha256 VARCHAR(64) NOT NULL,`,
+    `  google_search_console_payload TEXT,`,
+    `  bing_webmaster_tools_payload TEXT,`,
+    `  public_search_engine_rating_links_json TEXT`,
     `);`,
     ``,
     `CREATE TABLE IF NOT EXISTS wra_layer_scores (`,
@@ -86,14 +90,25 @@ export function generatePerSiteSql(pkg: AgentEnrichmentPackage, generatedAt = ne
     `  benchmark_role VARCHAR(24) NOT NULL,`,
     `  fetched_at VARCHAR(40) NOT NULL,`,
     `  benchmark_score INT NOT NULL,`,
+    `  layer_scores_measured_at VARCHAR(40) NOT NULL,`,
     `  client_score INT NOT NULL,`,
     `  score_delta INT NOT NULL,`,
     `  seo_delta INT NOT NULL,`,
     `  aeo_delta INT NOT NULL,`,
     `  geo_delta INT NOT NULL,`,
     `  aio_delta INT NOT NULL,`,
+    `  layer_deltas_json TEXT NOT NULL,`,
     `  mobile_parity_delta DECIMAL(6,3),`,
     `  ttfb_delta_ms INT`,
+    `);`,
+    ``,
+    `CREATE TABLE IF NOT EXISTS wra_benchmark_layer_deltas (`,
+    `  audit_id VARCHAR(64) NOT NULL,`,
+    `  benchmark_id VARCHAR(40) NOT NULL,`,
+    `  layer_id INT NOT NULL,`,
+    `  benchmark_score INT,`,
+    `  client_score INT,`,
+    `  delta INT`,
     `);`,
     ``,
     `CREATE TABLE IF NOT EXISTS wra_checkpoints (`,
@@ -103,21 +118,30 @@ export function generatePerSiteSql(pkg: AgentEnrichmentPackage, generatedAt = ne
     `  suite VARCHAR(40) NOT NULL,`,
     `  source_benchmark VARCHAR(40) NOT NULL,`,
     `  layer_id INT NOT NULL,`,
+    `  layer_name VARCHAR(120) NOT NULL,`,
     `  primary_engine VARCHAR(16) NOT NULL,`,
+    `  engines VARCHAR(80) NOT NULL,`,
     `  status VARCHAR(20) NOT NULL,`,
+    `  finding_status VARCHAR(32) NOT NULL,`,
     `  score INT,`,
     `  weight INT NOT NULL,`,
     `  priority VARCHAR(16) NOT NULL,`,
     `  measured_value TEXT,`,
+    `  evidence TEXT,`,
+    `  reason TEXT,`,
+    `  remediation TEXT,`,
     `  deterministic_goal TEXT,`,
-    `  artifact_target VARCHAR(80)`,
+    `  artifact_target VARCHAR(80),`,
+    `  depends_on TEXT`,
     `);`,
     ``,
   ];
 
   const auditId = g.graphFingerprintSha256.slice(0, 16);
+  const findingsReport = buildRequiredFindings(g);
+  const findingById = new Map(findingsReport.findings.map((f) => [f.id, f]));
   lines.push(
-    `INSERT INTO wra_site_audits (audit_id, site_url, generated_at, archetype, total_checkpoints, overall_score, grade, mobile_score, mobile_parity_ratio, graph_sha256) VALUES (${sqlStr(auditId)}, ${sqlStr(siteUrl)}, ${sqlStr(generatedAt)}, ${sqlStr(pkg.archetype.activeArchetype)}, ${sqlNum(g.totalCheckpoints)}, ${sqlNum(g.overallScore)}, ${sqlStr(g.grade)}, ${sqlNum(g.mobileReport.score)}, ${sqlNum(g.mobileReport.mobileParityRatio)}, ${sqlStr(g.graphFingerprintSha256)});`,
+    `INSERT INTO wra_site_audits (audit_id, site_url, generated_at, archetype, total_checkpoints, overall_score, grade, mobile_score, mobile_parity_ratio, graph_sha256, google_search_console_payload, bing_webmaster_tools_payload, public_search_engine_rating_links_json) VALUES (${sqlStr(auditId)}, ${sqlStr(siteUrl)}, ${sqlStr(generatedAt)}, ${sqlStr(pkg.archetype.activeArchetype)}, ${sqlNum(g.totalCheckpoints)}, ${sqlNum(g.overallScore)}, ${sqlStr(g.grade)}, ${sqlNum(g.mobileReport.score)}, ${sqlNum(g.mobileReport.mobileParityRatio)}, ${sqlStr(g.graphFingerprintSha256)}, NULL, NULL, ${sqlStr("[]")});`,
     ``,
   );
 
@@ -138,14 +162,20 @@ export function generatePerSiteSql(pkg: AgentEnrichmentPackage, generatedAt = ne
 
   for (const b of g.benchmarkDeltas) {
     lines.push(
-      `INSERT INTO wra_benchmark_deltas (audit_id, benchmark_id, benchmark_name, benchmark_role, fetched_at, benchmark_score, client_score, score_delta, seo_delta, aeo_delta, geo_delta, aio_delta, mobile_parity_delta, ttfb_delta_ms) VALUES (${sqlStr(auditId)}, ${sqlStr(b.id)}, ${sqlStr(b.name)}, ${sqlStr(b.role)}, ${sqlStr(b.fetchedAt)}, ${sqlNum(b.benchmarkScore)}, ${sqlNum(b.clientScore)}, ${sqlNum(b.scoreDelta)}, ${sqlNum(b.seoDelta)}, ${sqlNum(b.aeoDelta)}, ${sqlNum(b.geoDelta)}, ${sqlNum(b.aioDelta)}, ${sqlNum(b.mobileParityDelta)}, ${sqlNum(b.ttfbDeltaMs)});`,
+      `INSERT INTO wra_benchmark_deltas (audit_id, benchmark_id, benchmark_name, benchmark_role, fetched_at, benchmark_score, layer_scores_measured_at, client_score, score_delta, seo_delta, aeo_delta, geo_delta, aio_delta, layer_deltas_json, mobile_parity_delta, ttfb_delta_ms) VALUES (${sqlStr(auditId)}, ${sqlStr(b.id)}, ${sqlStr(b.name)}, ${sqlStr(b.role)}, ${sqlStr(b.fetchedAt)}, ${sqlNum(b.benchmarkScore)}, ${sqlStr(b.layerScoresMeasuredAt)}, ${sqlNum(b.clientScore)}, ${sqlNum(b.scoreDelta)}, ${sqlNum(b.seoDelta)}, ${sqlNum(b.aeoDelta)}, ${sqlNum(b.geoDelta)}, ${sqlNum(b.aioDelta)}, ${sqlStr(JSON.stringify(b.layerDeltas))}, ${sqlNum(b.mobileParityDelta)}, ${sqlNum(b.ttfbDeltaMs)});`,
     );
+    for (const ld of b.layerDeltas) {
+      lines.push(
+        `INSERT INTO wra_benchmark_layer_deltas (audit_id, benchmark_id, layer_id, benchmark_score, client_score, delta) VALUES (${sqlStr(auditId)}, ${sqlStr(b.id)}, ${sqlNum(ld.layerId)}, ${sqlNum(ld.benchmarkScore)}, ${sqlNum(ld.clientScore)}, ${sqlNum(ld.delta)});`,
+      );
+    }
   }
   lines.push(``);
 
   for (const r of g.rows) {
+    const finding = findingById.get(r.checkpoint_id);
     lines.push(
-      `INSERT INTO wra_checkpoints (audit_id, step_order, checkpoint_id, suite, source_benchmark, layer_id, primary_engine, status, score, weight, priority, measured_value, deterministic_goal, artifact_target) VALUES (${sqlStr(auditId)}, ${sqlNum(r.step_order)}, ${sqlStr(r.checkpoint_id)}, ${sqlStr(r.suite)}, ${sqlStr(r.source_benchmark)}, ${sqlNum(r.layer_id)}, ${sqlStr(r.primary_engine)}, ${sqlStr(r.status)}, ${sqlNum(r.score)}, ${sqlNum(r.weight)}, ${sqlStr(r.priority)}, ${sqlStr(r.measured_value)}, ${sqlStr(r.deterministic_goal)}, ${sqlStr(r.artifact_target)});`,
+      `INSERT INTO wra_checkpoints (audit_id, step_order, checkpoint_id, suite, source_benchmark, layer_id, layer_name, primary_engine, engines, status, finding_status, score, weight, priority, measured_value, evidence, reason, remediation, deterministic_goal, artifact_target, depends_on) VALUES (${sqlStr(auditId)}, ${sqlNum(r.step_order)}, ${sqlStr(r.checkpoint_id)}, ${sqlStr(r.suite)}, ${sqlStr(r.source_benchmark)}, ${sqlNum(r.layer_id)}, ${sqlStr(r.layer_name)}, ${sqlStr(r.primary_engine)}, ${sqlStr(r.engines.join("|"))}, ${sqlStr(r.status)}, ${sqlStr(finding?.status ?? "UNMEASURED")}, ${sqlNum(r.score)}, ${sqlNum(r.weight)}, ${sqlStr(r.priority)}, ${sqlStr(r.measured_value)}, ${sqlStr(finding?.evidence ?? r.measured_value)}, ${sqlStr(finding?.reason ?? "finding row missing from deterministic required-findings map")}, ${sqlStr(r.remediation)}, ${sqlStr(r.deterministic_goal)}, ${sqlStr(r.artifact_target)}, ${sqlStr(r.depends_on.join("|"))});`,
     );
   }
 
@@ -159,6 +189,8 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
   const warnCount = g.rows.filter((r) => r.status === "warn").length;
   const failCount = g.rows.filter((r) => r.status === "fail").length;
   const naCount = g.rows.filter((r) => r.status === "not_applicable").length;
+  const requiredFindings = buildRequiredFindings(g);
+  const findingById = new Map(requiredFindings.findings.map((f) => [f.id, f]));
 
   const engineCards = (["seo", "aeo", "geo", "aio"] as const)
     .map((eng) => {
@@ -198,6 +230,20 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
     )
     .join("\n");
 
+  const benchmarkLayerRows = g.benchmarkDeltas
+    .flatMap((b) =>
+      b.layerDeltas.map(
+        (ld) => `<tr>
+          <td>${escHtml(b.name)}</td>
+          <td>L${escHtml(ld.layerId)}</td>
+          <td>${ld.clientScore === null ? "not measured" : `${escHtml(ld.clientScore)}/100`}</td>
+          <td>${ld.benchmarkScore === null ? "not measured" : `${escHtml(ld.benchmarkScore)}/100`}</td>
+          <td style="color:${ld.delta === null ? "#9aa3b2" : ld.delta >= 0 ? "#16a34a" : "#dc2626"};font-weight:700">${escHtml(fmtDelta(ld.delta))}</td>
+        </tr>`,
+      ),
+    )
+    .join("\n");
+
   const mobileRows = g.mobileReport.checks
     .map(
       (c) => `<tr>
@@ -210,8 +256,9 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
     .join("\n");
 
   const checkpointCards = g.rows
-    .map(
-      (r) => `<details class="cp" data-status="${escHtml(r.status)}" data-engine="${escHtml(r.primary_engine)}" data-search="${escHtml(`${r.checkpoint_id} ${r.suite} ${r.layer_name} ${r.measured_value}`.toLowerCase())}">
+    .map((r) => {
+      const finding = findingById.get(r.checkpoint_id);
+      return `<details class="cp" data-status="${escHtml(r.status)}" data-engine="${escHtml(r.primary_engine)}" data-search="${escHtml(`${r.checkpoint_id} ${r.suite} ${r.layer_name} ${r.measured_value} ${finding?.reason ?? ""}`.toLowerCase())}">
         <summary>
           <span class="pill" style="background:${badgeColor(r.status)}">${escHtml(r.status)}</span>
           <span class="cp-id">${escHtml(r.step_order)}. ${escHtml(r.checkpoint_id)}</span>
@@ -220,11 +267,14 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
         <div class="cp-body">
           <p><strong>Suite:</strong> ${escHtml(r.suite)} (${escHtml(r.source_benchmark)})</p>
           <p><strong>Measured:</strong> ${escHtml(r.measured_value)}</p>
+          <p><strong>Finding Status:</strong> ${escHtml(finding?.status ?? "UNMEASURED")}</p>
+          <p><strong>Reason:</strong> ${escHtml(finding?.reason ?? "finding row missing from deterministic required-findings map")}</p>
+          <p><strong>Remediation:</strong> ${escHtml(r.remediation)}</p>
           <p><strong>Deterministic Goal:</strong> ${escHtml(r.deterministic_goal)}</p>
           <p><strong>Artifact Target:</strong> <code>${escHtml(r.artifact_target)}</code></p>
         </div>
-      </details>`,
-    )
+      </details>`;
+    })
     .join("\n");
 
   const excludedNote = GLOBAL_BENCHMARK_EXCLUDED.map(
@@ -312,7 +362,14 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
       <tbody>${benchmarkRows}</tbody>
     </table>
   </div>
-  <p class="sub" style="margin-top:6px">Baselines measured live via plain public HTTP GETs (${escHtml(GLOBAL_BENCHMARKS_FETCHED_AT)}). Zero paid APIs. Excluded candidate: ${escHtml(excludedNote)}</p>
+  <h3 style="margin:14px 0 8px;font-size:15px">Per-Layer Benchmark Deltas (7 measured layers; unmeasured values stay null)</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Benchmark</th><th>Layer</th><th>Site Layer Score</th><th>Benchmark Layer Score</th><th>Delta</th></tr></thead>
+      <tbody>${benchmarkLayerRows}</tbody>
+    </table>
+  </div>
+  <p class="sub" style="margin-top:6px">Overall/engine baselines measured live via plain public HTTP GETs (${escHtml(GLOBAL_BENCHMARKS_FETCHED_AT)}); seven-layer rollups re-measured at ${escHtml(g.benchmarkDeltas[0]?.layerScoresMeasuredAt ?? "not measured")}. Zero paid APIs. Excluded candidate: ${escHtml(excludedNote)}</p>
 
   <h2>7-Layer Summary</h2>
   <div class="table-wrap">

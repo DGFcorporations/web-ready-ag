@@ -5,7 +5,9 @@
  *   - 74 Classic SEO Checkpoints (OpenSEO ported & adapted for WebReady-AG)
  *   - 33 Titan 7-Layer Checkpoints (WebReady-AG native 7-layer standard)
  *   - 53 Enterprise Parity Checkpoints (Semrush, Ahrefs, BigQuery, Vercel/Cloud, Cloud/Local LLM, Schema.org)
- *   Total = 160 deterministic checkpoints + 7 Layer nodes + 4 Engine nodes + 6 Benchmark nodes = 177 Graph Nodes.
+ *   - 12 Dedicated Mobile Inspection Checkpoints
+ *   - 28 AI-Engine Readiness & Global Benchmark Parity Checkpoints
+ *   Total = 200 deterministic checkpoints + 7 Layer nodes + 4 Engine nodes + 6 Benchmark nodes = 217 Graph Nodes.
  *
  * 100% browser-safe + Node-safe pure TypeScript (zero circular imports, zero external API calls).
  * Produces exact 16-column deterministic records, RFC 4180 CSV, and Agent Markdown Execution Runbooks
@@ -17,6 +19,7 @@ import {
   DIMENSION_ENGINES,
   DIMENSION_LAYERS,
 } from "../seo-audit/dimensions";
+import { gradeFor } from "../seo-audit/grades";
 import type { AuditReport, EngineId } from "../seo-audit/types";
 import { sha256Hex } from "./deterministic-ml";
 import {
@@ -100,6 +103,7 @@ export interface UnifiedCheckpointRow {
   priority: "high" | "medium" | "low";
   deterministic_goal: string;
   measured_value: string;
+  remediation: string;
   artifact_target: string;
   depends_on: string[];
 }
@@ -330,18 +334,6 @@ const PARITY_CHECK_GRAPH_META: Record<
   "cloud-indexnow-instant-indexing": { layer: 3, primaryEngine: "seo", engines: ["seo", "geo"], goal: "sitemap_iso_lastmod == true AND dom_iso_time == true", artifact: "robots.txt", dependsOn: ["semrush-sitemap-crawl-reconciliation"] },
 };
 
-function gradeFor(score: number): string {
-  if (score >= 95) return "A+";
-  if (score >= 90) return "A";
-  if (score >= 85) return "A-";
-  if (score >= 80) return "B+";
-  if (score >= 75) return "B";
-  if (score >= 70) return "B-";
-  if (score >= 60) return "C";
-  if (score >= 50) return "D";
-  return "F";
-}
-
 function mapBenchmarkFromParity(src: EnterpriseParityCheck["benchmarkSource"]): IndustryBenchmarkId {
   switch (src) {
     case "ahrefs":
@@ -476,7 +468,18 @@ function evaluateInlineClassicFallback(checkId: string, html: string, url: strin
         ? { status: "fail", score: 0, measured: "noindex detected" }
         : { status: "pass", score: 100, measured: "indexable" };
     default:
-      return { status: "not_applicable", score: null, measured: "requires full classic audit pass" };
+      if (checkId === "rendering" || checkId === "accessibility-score") {
+        return {
+          status: "not_applicable",
+          score: null,
+          measured: "not measured (requires browser-rendered PageSpeed telemetry; offline audit does not fabricate it)",
+        };
+      }
+      return {
+        status: "not_applicable",
+        score: null,
+        measured: "not measured (classic audit report unavailable; deterministic inline fallback cannot evaluate this checkpoint)",
+      };
   }
 }
 
@@ -651,6 +654,9 @@ export function buildUnifiedCheckpointGraph(
       priority,
       deterministic_goal: classicGoalFor(rawId),
       measured_value: measured,
+      remediation:
+        classicCheck?.recommendation ??
+        `Bring the target site into compliance with ${classicGoalFor(rawId)} and verify the result in ${classicArtifactFor(dim.layer)}.`,
       artifact_target: classicArtifactFor(dim.layer),
       depends_on: classicDependsOn(rawId, dim.layer),
     });
@@ -678,6 +684,7 @@ export function buildUnifiedCheckpointGraph(
           ? "passed"
           : "failed"
         : "unmeasured (requires live browser/crawl telemetry)",
+      remediation: `Satisfy deterministic goal ${tc.goal}; evidence target: ${tc.artifact}.`,
       artifact_target: tc.artifact,
       depends_on: tc.dependsOn,
     });
@@ -708,6 +715,7 @@ export function buildUnifiedCheckpointGraph(
       priority: pc.severity === "error" ? "high" : pc.severity === "warning" ? "medium" : "low",
       deterministic_goal: meta.goal,
       measured_value: pc.summary.slice(0, 140),
+      remediation: pc.remediation ?? `Satisfy deterministic goal ${meta.goal}; evidence target: ${meta.artifact}.`,
       artifact_target: meta.artifact,
       depends_on: meta.dependsOn,
     });
@@ -735,6 +743,7 @@ export function buildUnifiedCheckpointGraph(
       priority: mc.id === "mob-viewport-meta" || mc.id === "mob-ua-parity-ratio" ? "high" : "medium",
       deterministic_goal: `mobile_check('${mc.id}').status == 'pass'`,
       measured_value: mc.measured.slice(0, 140),
+      remediation: mc.remediation,
       artifact_target: "client-report.html",
       depends_on: ["classic-https"],
     });
@@ -763,6 +772,12 @@ export function buildUnifiedCheckpointGraph(
     geo: computeRollupScore(rawRows.filter((r) => r.engines.includes("geo"))).score,
     aio: computeRollupScore(rawRows.filter((r) => r.engines.includes("aio"))).score,
   };
+  const benchmarkOverallScore = (id: string): number =>
+    GLOBAL_BENCHMARK_SITES.find((site) => site.id === id)?.overallScore ?? 0;
+  const clevelandBenchmarkScore = benchmarkOverallScore("clevelandclinic");
+  const cloudflareBenchmarkScore = benchmarkOverallScore("cloudflare");
+  const vercelBenchmarkScore = benchmarkOverallScore("vercel");
+  const stripeBenchmarkScore = benchmarkOverallScore("stripe");
   const aiBenchmarkChecks: Array<{
     id: string;
     layer: number;
@@ -795,14 +810,14 @@ export function buildUnifiedCheckpointGraph(
     { id: "ai-edge-http3-altsvc", layer: 2, engine: "seo", engines: ["seo", "aio"], status: Object.keys(h).length === 0 ? "not_applicable" : (h["alt-svc"] || "").includes("h3") ? "pass" : "warn", score: Object.keys(h).length === 0 ? null : (h["alt-svc"] || "").includes("h3") ? 100 : 50, measured: Object.keys(h).length === 0 ? "not measured (no headers)" : h["alt-svc"] || "absent", goal: "HTTP/3 Alt-Svc advertised", artifact: "edge-fast-path.ts", benchmark: "Vercel/Cloud" },
     { id: "ai-edge-compression", layer: 2, engine: "seo", engines: ["seo"], status: Object.keys(h).length === 0 ? "not_applicable" : h["content-encoding"] ? "pass" : "fail", score: Object.keys(h).length === 0 ? null : h["content-encoding"] ? 100 : 0, measured: Object.keys(h).length === 0 ? "not measured (no headers)" : h["content-encoding"] || "uncompressed", goal: "br or gzip content-encoding active", artifact: "edge-fast-path.ts", benchmark: "Vercel/Cloud" },
     { id: "ai-sitemap-in-robots", layer: 1, engine: "seo", engines: ["seo", "aio"], status: input.robotsTxt ? (/^sitemap:/im.test(input.robotsTxt) ? "pass" : "warn") : "not_applicable", score: input.robotsTxt ? (/^sitemap:/im.test(input.robotsTxt) ? 100 : 40) : null, measured: input.robotsTxt ? (/^sitemap:/im.test(input.robotsTxt) ? "Sitemap directive found" : "no Sitemap directive") : "robots.txt not measured", goal: "robots.txt declares Sitemap URL", artifact: "robots.txt", benchmark: "OpenSEO" },
-    { id: "bench-clevelandclinic-delta", layer: 6, engine: "seo", engines: ["seo", "aeo", "geo", "aio"], status: preOverall >= 95 ? "pass" : preOverall >= 80 ? "warn" : "fail", score: Math.min(100, Math.max(0, Math.round((preOverall / 95) * 100))), measured: `${preOverall}/100 vs Cleveland Clinic 95/100 (delta ${preOverall - 95})`, goal: "reach parity with Cleveland Clinic anchor baseline", artifact: "client-report.html", benchmark: "WebReady-AG" },
-    { id: "bench-cloudflare-delta", layer: 6, engine: "aio", engines: ["seo", "aeo", "geo", "aio"], status: preOverall >= 96 ? "pass" : preOverall >= 80 ? "warn" : "fail", score: Math.min(100, Math.max(0, Math.round((preOverall / 96) * 100))), measured: `${preOverall}/100 vs Cloudflare 96/100 (delta ${preOverall - 96})`, goal: "reach parity with Cloudflare global #1 AI-ready baseline", artifact: "client-report.html", benchmark: "Vercel/Cloud" },
-    { id: "bench-vercel-delta", layer: 6, engine: "aio", engines: ["seo", "aeo", "geo", "aio"], status: preOverall >= 93 ? "pass" : preOverall >= 78 ? "warn" : "fail", score: Math.min(100, Math.max(0, Math.round((preOverall / 93) * 100))), measured: `${preOverall}/100 vs Vercel 93/100 (delta ${preOverall - 93})`, goal: "reach parity with Vercel global #2 AI-ready baseline", artifact: "client-report.html", benchmark: "Vercel/Cloud" },
-    { id: "bench-stripe-delta", layer: 6, engine: "aio", engines: ["seo", "aeo", "geo", "aio"], status: preOverall >= 92 ? "pass" : preOverall >= 77 ? "warn" : "fail", score: Math.min(100, Math.max(0, Math.round((preOverall / 92) * 100))), measured: `${preOverall}/100 vs Stripe 92/100 (delta ${preOverall - 92})`, goal: "reach parity with Stripe global #3 AI-ready baseline", artifact: "client-report.html", benchmark: "WebReady-AG" },
-    { id: "deliverable-zero-paid-api", layer: 7, engine: "aio", engines: ["aio"], status: "pass", score: 100, measured: "100% local reverse-engineered checks (0 external paid APIs)", goal: "no BigQuery/Semrush/Ahrefs/Vercel API key required", artifact: "client-report.html", benchmark: "WebReady-AG" },
-    { id: "deliverable-html-report-ready", layer: 7, engine: "seo", engines: ["seo", "aio"], status: "pass", score: 100, measured: "standalone interactive HTML report schema ready", goal: "generate mobile-responsive HTML report with filters", artifact: "client-report.html", benchmark: "WebReady-AG" },
-    { id: "deliverable-sql-export-ready", layer: 7, engine: "seo", engines: ["seo", "aio"], status: "pass", score: 100, measured: "per-site DDL + INSERT SQL export schema ready", goal: "emit escaped per-site audit result SQL", artifact: "site-results.sql", benchmark: "BigQuery" },
-    { id: "deliverable-pdf-print-ready", layer: 7, engine: "seo", engines: ["seo", "aio"], status: "pass", score: 100, measured: "print CSS + headless Chromium PDF export supported", goal: "export print-ready PDF report with zero npm installs", artifact: "client-report.pdf", benchmark: "WebReady-AG" },
+    { id: "bench-clevelandclinic-delta", layer: 6, engine: "seo", engines: ["seo", "aeo", "geo", "aio"], status: preOverall >= clevelandBenchmarkScore ? "pass" : preOverall >= 80 ? "warn" : "fail", score: Math.min(100, Math.max(0, Math.round((preOverall / clevelandBenchmarkScore) * 100))), measured: `${preOverall}/100 vs Cleveland Clinic ${clevelandBenchmarkScore}/100 (delta ${preOverall - clevelandBenchmarkScore})`, goal: "reach parity with Cleveland Clinic anchor baseline", artifact: "client-report.html", benchmark: "WebReady-AG" },
+    { id: "bench-cloudflare-delta", layer: 6, engine: "aio", engines: ["seo", "aeo", "geo", "aio"], status: preOverall >= cloudflareBenchmarkScore ? "pass" : preOverall >= 80 ? "warn" : "fail", score: Math.min(100, Math.max(0, Math.round((preOverall / cloudflareBenchmarkScore) * 100))), measured: `${preOverall}/100 vs Cloudflare ${cloudflareBenchmarkScore}/100 (delta ${preOverall - cloudflareBenchmarkScore})`, goal: "reach parity with Cloudflare global #1 AI-ready baseline", artifact: "client-report.html", benchmark: "Vercel/Cloud" },
+    { id: "bench-vercel-delta", layer: 6, engine: "aio", engines: ["seo", "aeo", "geo", "aio"], status: preOverall >= vercelBenchmarkScore ? "pass" : preOverall >= 78 ? "warn" : "fail", score: Math.min(100, Math.max(0, Math.round((preOverall / vercelBenchmarkScore) * 100))), measured: `${preOverall}/100 vs Vercel ${vercelBenchmarkScore}/100 (delta ${preOverall - vercelBenchmarkScore})`, goal: "reach parity with Vercel global #2 AI-ready baseline", artifact: "client-report.html", benchmark: "Vercel/Cloud" },
+    { id: "bench-stripe-delta", layer: 6, engine: "aio", engines: ["seo", "aeo", "geo", "aio"], status: preOverall >= stripeBenchmarkScore ? "pass" : preOverall >= 77 ? "warn" : "fail", score: Math.min(100, Math.max(0, Math.round((preOverall / stripeBenchmarkScore) * 100))), measured: `${preOverall}/100 vs Stripe ${stripeBenchmarkScore}/100 (delta ${preOverall - stripeBenchmarkScore})`, goal: "reach parity with Stripe global #3 AI-ready baseline", artifact: "client-report.html", benchmark: "WebReady-AG" },
+    { id: "deliverable-zero-paid-api", layer: 7, engine: "aio", engines: ["aio"], status: "not_applicable", score: null, measured: "product-capability row, not a target-site measurement; excluded from client score (0 external paid APIs used by this scanner)", goal: "no BigQuery/Semrush/Ahrefs/Vercel API key required", artifact: "client-report.html", benchmark: "WebReady-AG" },
+    { id: "deliverable-html-report-ready", layer: 7, engine: "seo", engines: ["seo", "aio"], status: "not_applicable", score: null, measured: "product-capability row, not a target-site measurement; excluded from client score (interactive HTML report is generated separately)", goal: "generate mobile-responsive HTML report with filters", artifact: "client-report.html", benchmark: "WebReady-AG" },
+    { id: "deliverable-sql-export-ready", layer: 7, engine: "seo", engines: ["seo", "aio"], status: "not_applicable", score: null, measured: "product-capability row, not a target-site measurement; excluded from client score (SQL export is generated separately)", goal: "emit escaped per-site audit result SQL", artifact: "site-audit-results.sql", benchmark: "BigQuery" },
+    { id: "deliverable-pdf-print-ready", layer: 7, engine: "seo", engines: ["seo", "aio"], status: "not_applicable", score: null, measured: "product-capability row, not a target-site measurement; excluded from client score (PDF export is verified separately)", goal: "export print-ready PDF report with zero npm installs", artifact: "client-report.pdf", benchmark: "WebReady-AG" },
   ];
   for (const ab of aiBenchmarkChecks) {
     rawRows.push({
@@ -819,13 +834,22 @@ export function buildUnifiedCheckpointGraph(
       priority: ab.id.startsWith("ai-llms-") || ab.id.startsWith("bench-") ? "high" : "medium",
       deterministic_goal: ab.goal,
       measured_value: ab.measured.slice(0, 140),
+      remediation: `Satisfy deterministic goal ${ab.goal}; evidence target: ${ab.artifact}.`,
       artifact_target: ab.artifact,
       depends_on: ["classic-https"],
     });
   }
+  const preLayers = Array.from({ length: 7 }, (_, idx) => {
+    const layerId = idx + 1;
+    return {
+      layerId,
+      score: computeRollupScore(rawRows.filter((r) => r.layer_id === layerId)).score,
+    };
+  });
   const benchmarkDeltas = computeBenchmarkDeltas({
     clientScore: preOverall,
     engines: preEngines,
+    layers: preLayers,
     clientMobileParity: mobileReport.mobileParityRatio,
     clientTtfbMs: input.ttfbMs ?? null,
   });
@@ -892,7 +916,7 @@ export function buildUnifiedCheckpointGraph(
     ...byId.get(id)!,
   }));
 
-  // 5. Build Typed Graph Nodes (160 checkpoints + 7 layers + 4 engines + 6 benchmarks = 177) & Edges
+  // 5. Build Typed Graph Nodes (200 checkpoints + 7 layers + 4 engines + 6 benchmarks = 217) & Edges
   const nodes: CheckpointGraphNode[] = [];
   const edges: CheckpointGraphEdge[] = [];
 
@@ -1003,6 +1027,17 @@ export function buildUnifiedCheckpointGraph(
     aeoDelta: engineBenchmarks.aeo.score - (GLOBAL_BENCHMARK_SITES.find((s) => s.id === d.id)?.engineScores.aeo ?? 0),
     geoDelta: engineBenchmarks.geo.score - (GLOBAL_BENCHMARK_SITES.find((s) => s.id === d.id)?.engineScores.geo ?? 0),
     aioDelta: engineBenchmarks.aio.score - (GLOBAL_BENCHMARK_SITES.find((s) => s.id === d.id)?.engineScores.aio ?? 0),
+    layerDeltas: d.layerDeltas.map((ld) => {
+      const clientLayerScore = layerBenchmarks.find((l) => l.layerId === ld.layerId)?.score ?? null;
+      return {
+        ...ld,
+        clientScore: clientLayerScore,
+        delta:
+          ld.benchmarkScore !== null && clientLayerScore !== null
+            ? clientLayerScore - ld.benchmarkScore
+            : null,
+      };
+    }),
   }));
 
   return {

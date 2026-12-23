@@ -50,9 +50,11 @@ type ArtifactKey = keyof AgentEnrichmentPackage["artifacts"];
 
 const ARTIFACT_TABS: Array<{ key: ArtifactKey; label: string; targetPath: string }> = [
   { key: "cleanContentMd", label: "Clean Agent Markdown", targetPath: "clean-content.md" },
-  { key: "agentRunbookMd", label: "160-Checkpoint Runbook", targetPath: "agent-runbook.md" },
+  { key: "agentRunbookMd", label: "200-Checkpoint Runbook", targetPath: "agent-runbook.md" },
   { key: "agentCheckpointsCsv", label: "16-Column Agent CSV", targetPath: "agent-checkpoints.csv" },
   { key: "checkpointGraphJson", label: "Unified DAG JSON", targetPath: "checkpoint-graph.json" },
+  { key: "requiredFindingsJson", label: "Required Findings JSON", targetPath: "required-findings.json" },
+  { key: "requiredFindingsMd", label: "Required Findings Table", targetPath: "required-findings.md" },
   { key: "jsonLdGraph", label: "OWL @graph JSON-LD", targetPath: "schema/entity-graph.jsonld" },
   { key: "llmsChunksJsonl", label: "llms-chunks.jsonl (Local LLM)", targetPath: "public/llms-chunks.jsonl" },
   { key: "agentCardJson", label: "A2A agent.json", targetPath: "public/.well-known/agent.json" },
@@ -84,7 +86,7 @@ export default function AgentEnrichmentTab() {
   );
   const [selectedArtifact, setSelectedArtifact] = useState<ArtifactKey>("jsonLdGraph");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"all" | "pass" | "warn" | "fail">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "pass" | "warn" | "fail" | "not_applicable">("all");
 
   const handleRunEnrichment = () => {
     const next = enrichSiteForAgents({
@@ -299,7 +301,7 @@ export default function AgentEnrichmentTab() {
               <div key={eng} className="bg-[#0A0A0A] border border-[#2A2A2A] p-3 font-mono">
                 <div className="text-[11px] uppercase text-[#C8A45C] font-bold">{cur.name} Engine</div>
                 <div className="text-white text-[18px] font-bold mt-1">
-                  {cur.score} → <span className="text-[#22C55E]">{aft.score}</span>
+                  {cur.score} ({cur.grade}) → <span className="text-[#22C55E]">{aft.score} ({aft.grade})</span>
                 </div>
                 <div className="text-[10px] text-[#8A8A8A]">
                   {cur.totalCheckpoints} checkpoints · target {cur.benchmarkTarget}
@@ -344,7 +346,7 @@ export default function AgentEnrichmentTab() {
               </button>
               <button
                 type="button"
-                onClick={() => triggerDownload("site-results.sql", generatePerSiteSql(pkg), "application/sql;charset=utf-8")}
+                onClick={() => triggerDownload("site-audit-results.sql", generatePerSiteSql(pkg), "application/sql;charset=utf-8")}
                 className="px-2.5 py-1 bg-[#0A0A0A] border border-[#2A2A2A] text-[#C8A45C] font-mono text-[11px] flex items-center gap-1 hover:border-[#C8A45C]"
               >
                 <Download size={12} /> Per-Site SQL
@@ -361,6 +363,19 @@ export default function AgentEnrichmentTab() {
                 <div className={`text-[12px] font-bold mt-0.5 ${b.scoreDelta >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"}`}>
                   Delta {b.scoreDelta > 0 ? `+${b.scoreDelta}` : b.scoreDelta}
                 </div>
+                <div className="text-[9px] text-[#8A8A8A] mt-1">
+                  SEO {b.seoDelta > 0 ? `+${b.seoDelta}` : b.seoDelta} · AEO {b.aeoDelta > 0 ? `+${b.aeoDelta}` : b.aeoDelta} · GEO {b.geoDelta > 0 ? `+${b.geoDelta}` : b.geoDelta} · AIO {b.aioDelta > 0 ? `+${b.aioDelta}` : b.aioDelta}
+                </div>
+                <details className="text-[9px] text-[#8A8A8A] mt-1">
+                  <summary className="cursor-pointer text-[#C8A45C]">7-layer deltas</summary>
+                  <ul className="mt-1 space-y-0.5">
+                    {b.layerDeltas.map((ld) => (
+                      <li key={ld.layerId}>
+                        L{ld.layerId}: site {ld.clientScore ?? "not measured"} · benchmark {ld.benchmarkScore ?? "not measured"} · delta {ld.delta ?? "not measured"}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               </div>
             ))}
           </div>
@@ -370,7 +385,7 @@ export default function AgentEnrichmentTab() {
       <div className="bg-[#141414] border border-[#2A2A2A] p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C]">
-            Drop-In Agent Backend Enrichment Bundle ({ARTIFACT_TABS.length} Interactive Views · 15 Files)
+            Drop-In Agent Backend Enrichment Bundle ({ARTIFACT_TABS.length} Interactive Views · 18 Files)
           </h4>
           <button
             type="button"
@@ -417,7 +432,7 @@ export default function AgentEnrichmentTab() {
         className="bg-[#141414] border border-[#2A2A2A] p-5 space-y-3"
       >
         <div className="flex flex-wrap items-center gap-1.5">
-          {(["all", "pass", "warn", "fail"] as const).map((st) => (
+          {(["all", "pass", "warn", "fail", "not_applicable"] as const).map((st) => (
             <button
               key={st}
               type="button"

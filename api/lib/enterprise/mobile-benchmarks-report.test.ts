@@ -65,6 +65,7 @@ describe("Mobile inspection, Global benchmarks, Client report & Hardcoded-header
     const deltas = computeBenchmarkDeltas({
       clientScore: 90,
       engines: { seo: 91, aeo: 88, geo: 89, aio: 92 },
+      layers: Array.from({ length: 7 }, (_, idx) => ({ layerId: idx + 1, score: 80 + idx })),
       clientMobileParity: 0.99,
       clientTtfbMs: 200,
     });
@@ -72,6 +73,8 @@ describe("Mobile inspection, Global benchmarks, Client report & Hardcoded-header
     const cc = deltas.find((d) => d.id === "clevelandclinic")!;
     expect(cc.scoreDelta).toBe(-5);
     expect(cc.mobileParityDelta).toBeCloseTo(-0.008, 3);
+    expect(cc.layerDeltas).toHaveLength(7);
+    expect(cc.layerDeltas[0]).toEqual({ layerId: 1, benchmarkScore: 85, clientScore: 80, delta: -5 });
   });
 
   it("does not inject hardcoded assumed after headers and evaluates classic 74 checks in enrichSiteForAgents", () => {
@@ -81,16 +84,30 @@ describe("Mobile inspection, Global benchmarks, Client report & Hardcoded-header
       html: SAMPLE_HTML,
       robotsTxt,
     });
-    const pkg = enrichSiteForAgents({
+    const firstPass = enrichSiteForAgents({
       url: "https://apex.example.com/",
       html: SAMPLE_HTML,
       robotsTxt,
       classicReport,
     });
+    const classicReportAfter = auditHtmlOffline({
+      url: firstPass.extractedFacts.canonicalUrl,
+      html: firstPass.artifacts.enrichedHtmlPreview,
+      robotsTxt: firstPass.artifacts.robotsTxt,
+      hasLlmsTxt: true,
+    });
+    const pkg = enrichSiteForAgents({
+      url: "https://apex.example.com/",
+      html: SAMPLE_HTML,
+      robotsTxt,
+      classicReport,
+      classicReportAfter,
+    });
 
     // No hardcoded ttfbMs: 22 or fake CDN headers in after preview
     const hstsAfter = pkg.unifiedGraphAfterPreview.rows.find((r) => r.checkpoint_id === "ai-edge-hsts-header");
-    expect(hstsAfter?.status).toBe("not_applicable");
+    expect(hstsAfter?.status).toBe("fail");
+    expect(hstsAfter?.measured_value).toBe("HSTS missing");
     expect(pkg.unifiedGraphAfterPreview.rows.find((r) => r.checkpoint_id === "mob-cwv-ttfb")?.measured_value).toBe("not measured");
 
     // Classic 74 checks are actually evaluated (far fewer than 60 not_applicable)
@@ -98,6 +115,12 @@ describe("Mobile inspection, Global benchmarks, Client report & Hardcoded-header
     expect(classicRows).toHaveLength(74);
     const classicNa = classicRows.filter((r) => r.status === "not_applicable").length;
     expect(classicNa).toBeLessThan(15);
+    const fallbackMarker = "classic audit report unavailable; deterministic inline fallback";
+    expect(classicRows.some((r) => r.measured_value.includes(fallbackMarker))).toBe(false);
+    expect(classicRows.filter((r) => r.measured_value === "requires full classic audit pass")).toHaveLength(0);
+    const classicAfterRows = pkg.unifiedGraphAfterPreview.rows.filter((r) => r.suite === "classic_74");
+    expect(classicAfterRows).toHaveLength(74);
+    expect(classicAfterRows.some((r) => r.measured_value.includes(fallbackMarker))).toBe(false);
   });
 
   it("generates interactive mobile-responsive HTML report and safely escaped per-site SQL", () => {
@@ -114,6 +137,9 @@ describe("Mobile inspection, Global benchmarks, Client report & Hardcoded-header
     expect(html).toContain("Stripe");
     expect(html).toContain('data-filter="pass"');
     expect(html).toContain('data-filter="fail"');
+    expect(html).toContain('data-filter="not_applicable"');
+    expect(html).toContain('id="cp-search"');
+    expect(html).toContain("Per-Layer Benchmark Deltas");
     expect(html).toContain("Print / Save PDF");
     expect(html).toContain("details class=\"cp\"");
 

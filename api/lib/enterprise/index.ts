@@ -15,5 +15,6 @@ export * from "./markdown-extractor";
 export * from "./global-benchmarks";
 export * from "./mobile-inspection";
 export * from "./unified-checkpoint-graph";
+export * from "./required-findings";
 export * from "./agent-enrichment";
 export * from "./client-report";
