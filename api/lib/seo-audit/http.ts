@@ -11,7 +11,7 @@ import { lookup } from "node:dns/promises";
 import http, { type IncomingMessage, type RequestOptions } from "node:http";
 import https from "node:https";
 import net, { type LookupFunction } from "node:net";
-import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
+import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
 import { isBlockedIpv4, isBlockedIpv6, validatePublicAuditUrl } from "../url-guard";
 
 export const USER_AGENT =
@@ -46,7 +46,10 @@ export interface SafeFetchResult {
   headers: Headers;
   redirects: FetchHop[];
   body: Buffer;
+  /** Size after decompression. */
   bytes: number;
+  /** Bytes actually read from the socket before decompression. */
+  wireBytes: number;
   truncated: boolean;
   ttfbMs: number;
   totalMs: number;
@@ -122,7 +125,7 @@ export async function assertPublicHost(url: URL): Promise<PublicHost> {
 function readLimitedStream(
   res: IncomingMessage,
   maxBytes: number,
-): Promise<{ body: Buffer; truncated: boolean }> {
+): Promise<{ body: Buffer; truncated: boolean; wireBytes: number }> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
@@ -138,13 +141,14 @@ function readLimitedStream(
         resolve({
           body: Buffer.concat(chunks).subarray(0, maxBytes),
           truncated: true,
+          wireBytes: total,
         });
       }
     });
     res.once("end", () => {
       if (done) return;
       done = true;
-      resolve({ body: Buffer.concat(chunks), truncated: false });
+      resolve({ body: Buffer.concat(chunks), truncated: false, wireBytes: total });
     });
     res.once("error", (err) => {
       if (done) return;
@@ -159,32 +163,62 @@ function readLimitedStream(
   });
 }
 
-/** Decompresses a response body like a browser would, with a cap on the output size. */
-function decodeBody(
+const SUPPORTED_ENCODINGS = new Set(["gzip", "x-gzip", "deflate", "br"]);
+
+function decompressOnce(body: Buffer, kind: string, maxBytes: number): Buffer | null {
+  const options = { maxOutputLength: maxBytes };
+  if (kind === "gzip" || kind === "x-gzip") return gunzipSync(body, options);
+  if (kind === "br") return brotliDecompressSync(body, options);
+  if (kind === "deflate") {
+    try {
+      return inflateSync(body, options);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") throw e;
+
+      return inflateRawSync(body, options);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Decompresses a response body like a browser would, with a cap on the output size.
+ * Throws AuditError when the encoding is unknown, the body is corrupt, or the
+ * decompressed output exceeds `maxBytes` (for example a gzip bomb).
+ */
+export function decodeBody(
   body: Buffer,
   encoding: string,
   maxBytes: number,
 ): { body: Buffer; truncated: boolean } {
-  const kind = encoding.trim().toLowerCase();
-  if (!body.length || !kind || kind === "identity") return { body, truncated: false };
-  try {
-    const options = { maxOutputLength: maxBytes };
-    if (kind === "gzip" || kind === "x-gzip") {
-      return { body: gunzipSync(body, options), truncated: false };
-    }
-    if (kind === "deflate") {
-      return { body: inflateSync(body, options), truncated: false };
-    }
-    if (kind === "br") {
-      return { body: brotliDecompressSync(body, options), truncated: false };
-    }
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") {
-      return { body: Buffer.alloc(0), truncated: true };
-    }
-  }
+  const kinds = encoding
+    .split(",")
+    .map((kind) => kind.trim().toLowerCase())
+    .filter((kind) => kind && kind !== "identity");
+  if (!body.length || !kinds.length) return { body, truncated: false };
 
-  return { body, truncated: false };
+  let current = body;
+  try {
+    for (const kind of [...kinds].reverse()) {
+      if (!SUPPORTED_ENCODINGS.has(kind)) {
+        throw new AuditError(
+          `The server sent a compression format we can't read (${kind}).`,
+          "network",
+        );
+      }
+      current = decompressOnce(current, kind, maxBytes) ?? current;
+    }
+
+    return { body: current, truncated: false };
+  } catch (e) {
+    if (e instanceof AuditError) throw e;
+    if ((e as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") {
+      throw new AuditError("The response was too large after decompression.", "too_large");
+    }
+
+    throw new AuditError("The server sent a compressed response we couldn't read.", "network");
+  }
 }
 
 function describeNetworkError(e: unknown, timeoutMs: number): AuditError {
@@ -213,6 +247,7 @@ interface HopResponse {
   status: number;
   headers: Headers;
   body: Buffer;
+  wireBytes: number;
   truncated: boolean;
   ttfbMs: number;
 }
@@ -303,6 +338,7 @@ function requestOnce(
             status,
             headers: responseHeaders,
             body: Buffer.alloc(0),
+            wireBytes: 0,
             truncated: false,
             ttfbMs,
           }),
@@ -311,21 +347,50 @@ function requestOnce(
       }
 
       readLimitedStream(res, maxBytes).then(
-        ({ body, truncated }) => {
-          const decoded = truncated
-            ? { body, truncated }
-            : decodeBody(body, responseHeaders.get("content-encoding") || "", maxBytes);
+        ({ body, truncated, wireBytes }) => {
+          const encoding = responseHeaders.get("content-encoding") || "";
+          const compressed =
+            encoding.trim().toLowerCase() !== "" &&
+            encoding.trim().toLowerCase() !== "identity";
+          let decoded: { body: Buffer; truncated: boolean };
+          try {
+            if (truncated && compressed) {
+              // A cut-off compressed stream can't be decoded; fail clearly
+              // instead of handing raw compressed bytes to the parser.
+              throw new AuditError(
+                "The response is larger than the audit download limit.",
+                "too_large",
+              );
+            }
+            decoded = truncated
+              ? { body, truncated: true }
+              : decodeBody(body, encoding, maxBytes);
+          } catch (err) {
+            finish(() => reject(describeNetworkError(err, timeoutMs)));
+            return;
+          }
           finish(() =>
             resolve({
               status,
               headers: responseHeaders,
               body: decoded.body,
+              wireBytes,
               truncated: decoded.truncated,
               ttfbMs,
             }),
           );
         },
-        (err: unknown) => finish(() => reject(describeNetworkError(err, timeoutMs))),
+        (err: unknown) =>
+          finish(() =>
+            reject(
+              timedOut
+                ? new AuditError(
+                    `The site didn't answer within ${Math.round(timeoutMs / 1000)} seconds.`,
+                    "timeout",
+                  )
+                : describeNetworkError(err, timeoutMs),
+            ),
+          ),
       );
     });
 
@@ -398,6 +463,7 @@ export async function safeFetch(
         redirects,
         body: res.body,
         bytes: res.body.byteLength,
+        wireBytes: res.wireBytes,
         truncated: res.truncated,
         ttfbMs: res.ttfbMs,
         totalMs: Math.round(performance.now() - start),

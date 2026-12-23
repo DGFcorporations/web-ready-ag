@@ -180,37 +180,56 @@ export function looksMinified(code: string): boolean {
   return (averageLine > 180 || whitespace < 0.12) && comments < 0.08;
 }
 
+/** Reserves part of the remaining download budget before a request starts. */
+function reserveBudget(budget: { remaining: number }, wanted: number): number {
+  const amount = Math.min(wanted, budget.remaining);
+  budget.remaining = Math.max(0, budget.remaining - amount);
+
+  return amount;
+}
+
+/** Returns unused reserved bytes so the total downloaded never exceeds the budget. */
+function releaseBudget(
+  budget: { remaining: number },
+  reserved: number,
+  used: number,
+): void {
+  const refund = Math.max(0, reserved - Math.max(0, used));
+  budget.remaining = Math.min(RESOURCE_BUDGET_BYTES, budget.remaining + refund);
+}
+
 async function measureResource(
   resource: ResourceInfo,
   budget: { remaining: number },
 ): Promise<ResourceInfo> {
   const isCode = resource.type === "script" || resource.type === "stylesheet";
-  const allowance = Math.min(MAX_RESOURCE_BYTES, budget.remaining);
+  // Reserve before the request so parallel downloads can't overshoot the budget.
+  const allowance = reserveBudget(budget, MAX_RESOURCE_BYTES);
   if (isCode && allowance <= 0) {
     return { ...resource, error: "Skipped: audit download limit reached." };
   }
-  const options = {
-    timeoutMs: 10_000,
-    maxBytes: Math.max(1, allowance),
-    headers: { accept: "*/*" },
-  };
+  let used = 0;
   try {
+    const options = {
+      timeoutMs: 10_000,
+      maxBytes: Math.max(1, allowance),
+      headers: { accept: "*/*" },
+    };
     let res = await safeFetch(resource.url, { ...options, readBody: isCode });
-    if (isCode && res.body.byteLength > 0) {
-      budget.remaining = Math.max(0, budget.remaining - res.body.byteLength);
+    if (isCode) {
+      used = Math.min(res.wireBytes, allowance);
     }
     const length = Number(res.headers.get("content-length") || 0);
     // Images without a Content-Length have to be downloaded to be measured.
     if (!isCode && !length && res.status < 400) {
-      const imageAllowance = Math.min(MAX_RESOURCE_BYTES, budget.remaining);
-      if (imageAllowance > 0) {
-        res = await safeFetch(resource.url, {
-          ...options,
-          maxBytes: imageAllowance,
-          readBody: true,
-        });
-        budget.remaining = Math.max(0, budget.remaining - res.body.byteLength);
+      if (allowance <= 0) {
+        return { ...resource, error: "Skipped: audit download limit reached." };
       }
+      res = await safeFetch(resource.url, {
+        ...options,
+        readBody: true,
+      });
+      used = Math.min(res.wireBytes, allowance);
     }
     const encoding = res.headers.get("content-encoding");
     const bytes = isCode || !length ? res.bytes : length;
@@ -232,6 +251,8 @@ async function measureResource(
     };
   } catch (e) {
     return { ...resource, error: (e as Error).message };
+  } finally {
+    releaseBudget(budget, allowance, used);
   }
 }
 

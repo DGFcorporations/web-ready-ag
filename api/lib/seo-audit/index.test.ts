@@ -49,6 +49,17 @@ describe("classic audit engine", () => {
     expect(report.grade).toBe(gradeFor(report.score));
     expect(report.score).toBeGreaterThanOrEqual(0);
     expect(report.score).toBeLessThanOrEqual(100);
+    expect(report.layers).toHaveLength(7);
+    expect(report.engines.map((e) => e.id)).toEqual(["seo", "aeo", "geo", "aio"]);
+    expect(report.score).toBe(
+      Math.round(
+        (report.scoreBreakdown.checks +
+          report.scoreBreakdown.layers +
+          report.scoreBreakdown.engines) /
+          3,
+      ),
+    );
+    expect(report.checks.every((c) => c.layer != null && c.engine != null)).toBe(true);
     expect(report.overview.title).toContain("Example Plumbing Services");
     const indexable = report.checks.find((c) => c.id === "indexable");
     expect(indexable?.status).toBe("pass");

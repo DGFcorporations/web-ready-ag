@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { trpc } from "@/providers/trpc";
-import type { AuditReport, CategoryResult, CheckResult } from "../../../api/lib/seo-audit/types";
+import type {
+  AuditReport,
+  CategoryResult,
+  CheckResult,
+  DimensionScoreResult,
+} from "../../../api/lib/seo-audit/types";
 import {
   CATEGORIES,
   PRIORITY_LABEL,
@@ -44,13 +49,34 @@ function CategoryCard({ category }: { category: CategoryResult }) {
         </span>
       </div>
       <div className="text-[#8A8A8A] text-[12px]">
-        Weight {spec?.weight ?? 0}% of the overall score
+        Weight {spec?.weight ?? 0}% of the 74-check score
       </div>
       <div className="font-mono text-[11px] text-[#D1D5DB] mt-2">
         {category.counts.pass} pass · {category.counts.warn} warn · {category.counts.fail} fail ·{" "}
         {category.counts.info} info
       </div>
     </div>
+  );
+}
+
+function DimensionCard({ item }: { item: CategoryResult | DimensionScoreResult }) {
+  return (
+    <li className="border border-[#2A2A2A] bg-[#0A0A0A] p-3">
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-white text-[13px] font-semibold">{item.name}</span>
+        <span
+          className={`font-mono text-[11px] px-2 py-0.5 border shrink-0 ${gradeStyle(item.score)}`}
+        >
+          {item.score}/100 · {item.grade}
+        </span>
+      </div>
+      {"checkCount" in item && (
+        <div className="font-mono text-[10px] text-[#8A8A8A] mt-1">
+          {item.checkCount} checks · {item.counts.pass} pass · {item.counts.warn} warn ·{" "}
+          {item.counts.fail} fail
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -64,6 +90,16 @@ function CheckRow({ check }: { check: CheckResult }) {
         >
           {STATUS_LABEL[check.status]}
         </span>
+      </div>
+      <div className="font-mono text-[10px] text-[#8A8A8A] flex flex-wrap gap-x-3 gap-y-1">
+        <span>
+          {check.status === "info" && check.weight === 0
+            ? "Not scored"
+            : `Check score ${check.score ?? 0}/100`}
+        </span>
+        <span>Weight {check.weight}</span>
+        {check.layer != null && <span>Layer {check.layer}</span>}
+        {check.engine && <span>{check.engine.toUpperCase()}</span>}
       </div>
       <p className="text-[#B0B0B0] text-[12px]">{check.summary}</p>
       {check.recommendation && (
@@ -105,8 +141,8 @@ export default function ClassicAuditTab({
         <div className="mb-6">
           <h3 className="text-white text-[20px] font-bold">Classic 74-Check SEO Audit</h3>
           <p className="text-[#8A8A8A] text-[13px] mt-1">
-            Separate from the Titan score. Uses seven weighted categories and an A+ to F grade, with
-            ranked fixes.
+            Tests each of the 74 checks on its own, then combines the 7 layers and 4 engines (SEO,
+            AEO, GEO and AIO) into one overall score. Separate from the Titan score.
           </p>
         </div>
         <label
@@ -194,23 +230,56 @@ export default function ClassicAuditTab({
                 <div className="text-white font-bold mt-1">{report.overview.requests}</div>
               </div>
               <div className="bg-[#0A0A0A] border border-[#2A2A2A] p-3">
-                <div className="text-[#8A8A8A] text-[10px] uppercase">Score weight</div>
-                <div className="text-white font-bold mt-1">Independent</div>
+                <div className="text-[#8A8A8A] text-[10px] uppercase">Score formula</div>
+                <div className="text-white font-bold mt-1">Checks + layers + engines</div>
               </div>
             </div>
-            {report.checks.length < CLASSIC_AUDIT_CHECK_COUNT && (
-              <p className="mt-4 font-mono text-[11px] text-[#8A8A8A]">
-                {CLASSIC_AUDIT_CHECK_COUNT - report.checks.length} PageSpeed checks were skipped.
-                Add or check PAGESPEED_API_KEY on the server to run all{" "}
-                {CLASSIC_AUDIT_CHECK_COUNT} checks.
-              </p>
-            )}
+            <p className="mt-4 font-mono text-[11px] text-[#8A8A8A] break-words">
+              Overall score {report.score}/100 = average of the 74-check score{" "}
+              {report.scoreBreakdown.checks} (category weighted), layers{" "}
+              {report.scoreBreakdown.layers} and engines {report.scoreBreakdown.engines}.
+            </p>
+            {report.checks.length < CLASSIC_AUDIT_CHECK_COUNT &&
+              (() => {
+                const missing = CLASSIC_AUDIT_CHECK_COUNT - report.checks.length;
+                const label = `${missing} PageSpeed ${missing === 1 ? "check was" : "checks were"}`;
+                return (
+                  <p className="mt-4 font-mono text-[11px] text-[#8A8A8A]">
+                    {report.pagespeed?.error
+                      ? `${label} skipped. PageSpeed Insights did not return results: ${report.pagespeed.error}`
+                      : `${label} skipped. Add or check PAGESPEED_API_KEY on the server to run all ${CLASSIC_AUDIT_CHECK_COUNT} checks.`}
+                  </p>
+                );
+              })()}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {report.categories.map((category) => (
               <CategoryCard key={category.id} category={category} />
             ))}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-[#141414] border border-[#2A2A2A] p-5">
+              <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C] mb-3">
+                7-Layer Scores
+              </h4>
+              <ul className="space-y-2">
+                {report.layers.map((layer) => (
+                  <DimensionCard key={layer.id} item={layer} />
+                ))}
+              </ul>
+            </div>
+            <div className="bg-[#141414] border border-[#2A2A2A] p-5">
+              <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C] mb-3">
+                4-Engine Scores (SEO, AEO, GEO, AIO)
+              </h4>
+              <ul className="space-y-2">
+                {report.engines.map((engine) => (
+                  <DimensionCard key={engine.id} item={engine} />
+                ))}
+              </ul>
+            </div>
           </div>
 
           {topFixes.length > 0 && (

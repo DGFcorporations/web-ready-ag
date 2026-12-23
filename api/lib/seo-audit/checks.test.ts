@@ -18,6 +18,7 @@ import { buildPreviews } from "./previews";
 import { parseRobots } from "./robots";
 import { allSeoAuditChecks, CLASSIC_AUDIT_CHECK_COUNT } from "./index";
 import { CATEGORIES } from "./grades";
+import { CHECK_DIMENSIONS, DIMENSION_ENGINES, DIMENSION_LAYERS } from "./dimensions";
 import type {
   CheckResult,
   IconAsset,
@@ -37,6 +38,7 @@ function fakePage(html: string, headers: Record<string, string> = {}): SafeFetch
     redirects: [],
     body: Buffer.from(html),
     bytes: Buffer.byteLength(html),
+    wireBytes: Buffer.byteLength(html),
     truncated: false,
     ttfbMs: 120,
     totalMs: 300,
@@ -416,5 +418,36 @@ describe("classic 74-check catalog", () => {
     expect([...new Set(checks.map((c) => c.category))].sort()).toEqual(
       CATEGORIES.map((c) => c.id).sort(),
     );
+  });
+
+  it("maps every check to one of 7 layers and one of 4 engines with an individual score", () => {
+    const idSet = new Set(Object.keys(CHECK_DIMENSIONS));
+    expect(idSet.size).toBe(74);
+    expect(DIMENSION_LAYERS).toHaveLength(7);
+    expect(DIMENSION_ENGINES.map((e) => e.id)).toEqual(["seo", "aeo", "geo", "aio"]);
+
+    const baseChecks = allSeoAuditChecks(contextFor(GOOD_PAGE));
+    expect(baseChecks.every((c) => idSet.has(c.id))).toBe(true);
+    expect(baseChecks.every((c) => c.layer != null && c.engine != null)).toBe(true);
+    expect(baseChecks.every((c) => [0, 50, 100].includes(c.score ?? -1))).toBe(true);
+
+    const withPageSpeed: AuditContext = {
+      ...contextFor(GOOD_PAGE),
+      pagespeedEnabled: true,
+      pagespeed: {
+        mobile: {
+          strategy: "mobile",
+          performance: 92,
+          accessibility: 96,
+          metrics: [],
+          screenshot: "data:image/png;base64,AA",
+        },
+      },
+    };
+    const checks = allSeoAuditChecks(withPageSpeed);
+    expect(checks).toHaveLength(74);
+    expect(checks.every((c) => idSet.has(c.id))).toBe(true);
+    expect(new Set(checks.map((c) => c.layer)).size).toBe(7);
+    expect(new Set(checks.map((c) => c.engine)).size).toBe(4);
   });
 });

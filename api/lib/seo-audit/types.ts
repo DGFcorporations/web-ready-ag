@@ -19,6 +19,9 @@ export type CategoryId =
   | "security"
   | "ai";
 
+/** The four scoring engines combined in the classic audit overview. */
+export type EngineId = "seo" | "aeo" | "geo" | "aio";
+
 /** Structured evidence for a check, rendered by the report's detail blocks. */
 export type Detail =
   | { kind: "list"; items: string[]; more?: number }
@@ -51,6 +54,12 @@ export interface CheckResult {
   /** How to fix it, when it isn't passing. */
   recommendation?: string;
   details?: Detail[];
+  /** WebReady layer (1–7) this check feeds into. */
+  layer?: number;
+  /** Engine (SEO, AEO, GEO or AIO) this check feeds into. */
+  engine?: EngineId;
+  /** Individual check score: 100 pass, 50 warn, 0 fail or info. */
+  score?: number;
 }
 
 export interface CategoryResult {
@@ -59,6 +68,28 @@ export interface CategoryResult {
   score: number;
   grade: string;
   counts: Record<Status, number>;
+}
+
+/** A rollup score for one of the 7 layers or one of the 4 engines. */
+export interface DimensionScoreResult {
+  id: string;
+  name: string;
+  description?: string;
+  layerNumber?: number;
+  score: number;
+  grade: string;
+  counts: Record<Status, number>;
+  checkCount: number;
+}
+
+/** The three component scores that make up the overall classic audit score. */
+export interface ScoreBreakdown {
+  /** Weighted score across all 74 individual checks. */
+  checks: number;
+  /** Average of the 7 layer scores. */
+  layers: number;
+  /** Average of the 4 engine scores (SEO, AEO, GEO, AIO). */
+  engines: number;
 }
 
 export interface PageSpeedStrategyResult {
@@ -115,6 +146,9 @@ export interface AuditReport {
   score: number;
   grade: string;
   categories: CategoryResult[];
+  layers: DimensionScoreResult[];
+  engines: DimensionScoreResult[];
+  scoreBreakdown: ScoreBreakdown;
   checks: CheckResult[];
   overview: AuditOverview;
   pagespeed?: PageSpeedResult;

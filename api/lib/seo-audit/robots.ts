@@ -89,7 +89,12 @@ export function isAllowed(robots: RobotsTxt, agent: string, pathWithQuery: strin
   const rules = groupsFor(robots, agent).flatMap((g) => g.rules);
   let best: { allow: boolean; length: number } | null = null;
   for (const rule of rules) {
-    if (!patternToRegex(rule.path).test(pathWithQuery)) continue;
+    // Plain prefix rules are the common case and skip the regex engine entirely.
+    const matched =
+      !rule.path.includes("*") && !rule.path.endsWith("$")
+        ? pathWithQuery.startsWith(rule.path)
+        : patternToRegex(rule.path).test(pathWithQuery);
+    if (!matched) continue;
     const length = rule.path.length;
     if (!best || length > best.length || (length === best.length && rule.allow)) {
       best = { allow: rule.allow, length };

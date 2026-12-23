@@ -48,6 +48,11 @@ describe("ClassicAuditTab", () => {
     expect(screen.getAllByText(/On-page SEO/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/All Classic Checks by Category/i)).toBeTruthy();
     expect(screen.getByRole("region", { name: /Classic audit checks/i })).toBeTruthy();
+    expect(screen.getByText(/7-Layer Scores/i)).toBeTruthy();
+    expect(screen.getByText(/4-Engine Scores \(SEO, AEO, GEO, AIO\)/i)).toBeTruthy();
+    expect(screen.getByText(/Score formula/i)).toBeTruthy();
+    expect(screen.getAllByText(/Check score/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Layer \d/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(new RegExp(`${report.score}/100`)).length).toBeGreaterThan(0);
     expect(screen.getByText(/PageSpeed checks were skipped/i)).toBeTruthy();
   });

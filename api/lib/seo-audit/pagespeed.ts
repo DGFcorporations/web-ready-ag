@@ -68,14 +68,20 @@ async function runStrategy(
   for (const category of ["performance", "accessibility", "best-practices", "seo"]) {
     params.append("category", category);
   }
-  if (apiKey) params.set("key", apiKey);
+  const key = apiKey?.trim();
+  if (key) params.set("key", key);
   const res = await fetch(`${ENDPOINT}?${params}`, { signal: AbortSignal.timeout(90_000) });
-  const data = (await res.json()) as PsiResponse;
-  if (!res.ok || !data.lighthouseResult) {
+  let data: PsiResponse | undefined;
+  try {
+    data = (await res.json()) as PsiResponse;
+  } catch {
+    data = undefined;
+  }
+  if (!res.ok || !data?.lighthouseResult) {
     const reason =
       res.status === 429
         ? "Google rate-limited the request. Add a PageSpeed API key."
-        : data.error?.message || `PageSpeed Insights answered ${res.status}.`;
+        : data?.error?.message || `PageSpeed Insights answered ${res.status}.`;
     throw new Error(reason);
   }
   const { categories = {}, audits = {} } = data.lighthouseResult;

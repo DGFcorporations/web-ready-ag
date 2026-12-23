@@ -32,6 +32,9 @@ describe("tRPC Classic SEO Audit Router (seo-audit-router)", () => {
     expect(spec.weightsTotal).toBe(100);
     expect(spec.categories).toHaveLength(7);
     expect(spec.categories.find((c) => c.id === "onpage")?.weight).toBe(30);
+    expect(spec.layers).toHaveLength(7);
+    expect(spec.engines.map((e) => e.id)).toEqual(["seo", "aeo", "geo", "aio"]);
+    expect(spec.scoreFormula).toMatch(/74/);
     expect(spec.gradeThresholds[0]).toEqual([95, "A+"]);
   });
 
@@ -47,6 +50,8 @@ describe("tRPC Classic SEO Audit Router (seo-audit-router)", () => {
     expect(report.score).toBeGreaterThan(0);
     expect(report.grade).toMatch(/^[A-F][+-]?$/);
     expect(report.categories).toHaveLength(7);
+    expect(report.layers).toHaveLength(7);
+    expect(report.engines).toHaveLength(4);
     expect(report.checks.length).toBe(72);
     expect(report.checks.find((c) => c.id === "title")?.status).toBe("pass");
     expect(report.checks.find((c) => c.id === "canonical")?.status).toBe("warn");

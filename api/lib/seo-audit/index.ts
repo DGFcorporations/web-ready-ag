@@ -6,7 +6,6 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { gradeFor } from "./grades";
 import type {
   AuditProgress,
   AuditReport,
@@ -30,14 +29,30 @@ import { runPageSpeed } from "./pagespeed";
 import { parsePage } from "./parse";
 import { bestFavicon, buildPreviews } from "./previews";
 import { parseRobots } from "./robots";
-import { overallScore, scoreCategories } from "./scoring";
+import { dimensionForCheck } from "./dimensions";
+import { combinedScore, individualCheckScore, scoreCategories } from "./scoring";
 
 export { AuditError } from "./http";
 export type { AuditContext, Gathered, ParsedPage } from "./context";
 export { compareReports, changeCounts, kindOf, verdict } from "./compare";
 export { gradeFor, toneFor, CATEGORIES, CATEGORY_BY_ID, GRADE_THRESHOLDS } from "./grades";
-export { recommendations, scoreCategories, overallScore } from "./scoring";
-export type { AuditReport, CheckResult, CategoryResult } from "./types";
+export {
+  recommendations,
+  scoreCategories,
+  overallScore,
+  scoreChecks,
+  scoreLayers,
+  scoreEngines,
+  combinedScore,
+} from "./scoring";
+export { CHECK_DIMENSIONS, DIMENSION_ENGINES, DIMENSION_LAYERS } from "./dimensions";
+export type {
+  AuditReport,
+  CheckResult,
+  CategoryResult,
+  DimensionScoreResult,
+  ScoreBreakdown,
+} from "./types";
 
 /**
  * The classic audit defines 74 checks across 7 categories: 72 run on every audit and
@@ -76,6 +91,15 @@ function runCheckGroup(category: CheckResult["category"], run: () => CheckResult
   }
 }
 
+function withDimensions(check: CheckResult): CheckResult {
+  const dimension =
+    check.layer != null && check.engine
+      ? { layer: check.layer, engine: check.engine }
+      : dimensionForCheck(check.id, check.category);
+
+  return { ...check, ...dimension, score: individualCheckScore(check.status) };
+}
+
 /** Runs every classic check against a prepared audit context. */
 export function allSeoAuditChecks(ctx: AuditContext): CheckResult[] {
   return [
@@ -86,7 +110,7 @@ export function allSeoAuditChecks(ctx: AuditContext): CheckResult[] {
     ...runCheckGroup("social", () => socialChecks(ctx)),
     ...runCheckGroup("security", () => securityChecks(ctx)),
     ...runCheckGroup("ai", () => aiChecks(ctx)),
-  ];
+  ].map(withDimensions);
 }
 
 function buildReport(
@@ -97,7 +121,7 @@ function buildReport(
 ): AuditReport {
   const checks = allSeoAuditChecks(ctx);
   const categories = scoreCategories(checks);
-  const score = overallScore(categories);
+  const combined = combinedScore(checks);
 
   return {
     id: newId(),
@@ -107,9 +131,12 @@ function buildReport(
     domain: stripWww(ctx.finalUrl.hostname),
     createdAt: new Date().toISOString(),
     durationMs: Date.now() - started,
-    score,
-    grade: gradeFor(score),
+    score: combined.score,
+    grade: combined.grade,
     categories,
+    layers: combined.layers,
+    engines: combined.engines,
+    scoreBreakdown: combined.breakdown,
     checks,
     overview: {
       title: ctx.title,
@@ -238,6 +265,7 @@ export function auditHtmlOffline(input: OfflineAuditInput): AuditReport {
     redirects: [],
     body: Buffer.from(html, "utf8"),
     bytes: Buffer.byteLength(html, "utf8"),
+    wireBytes: Buffer.byteLength(html, "utf8"),
     truncated: false,
     ttfbMs: ttfb,
     totalMs: ttfb,

@@ -9,6 +9,12 @@ import { AuditError, safeFetch, type SafeFetchResult } from "./http";
 const PAGE_OPTIONS = { timeoutMs: 20_000, maxBytes: 8 * 1024 * 1024 };
 
 function assertWebPage(page: SafeFetchResult): SafeFetchResult {
+  if (page.truncated) {
+    throw new AuditError(
+      "The page is larger than the audit download limit. Try a smaller page.",
+      "too_large",
+    );
+  }
   if (page.status === 401 || page.status === 403 || page.status === 429) {
     throw new AuditError(
       `The site refused our request (HTTP ${page.status}). Some sites block automated tools; try another page, or allow the WebReady AG user agent.`,

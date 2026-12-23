@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { overallScore, scoreCategories } from "./scoring";
+import { combinedScore, scoreCategories } from "./scoring";
 import {
   changeCounts,
   compareReports,
@@ -34,7 +34,7 @@ let n = 0;
 /** A report scored from its checks, like the engine does. */
 function report(url: string, createdAt: string, checks: CheckResult[]): AuditReport {
   const categories = scoreCategories(checks);
-  const score = overallScore(categories);
+  const combined = combinedScore(checks);
   const finalUrl = new URL(url);
 
   return {
@@ -45,9 +45,12 @@ function report(url: string, createdAt: string, checks: CheckResult[]): AuditRep
     domain: finalUrl.hostname.replace(/^www\./, ""),
     createdAt,
     durationMs: 1000,
-    score,
-    grade: gradeFor(score),
+    score: combined.score,
+    grade: gradeFor(combined.score),
     categories,
+    layers: combined.layers,
+    engines: combined.engines,
+    scoreBreakdown: combined.breakdown,
     checks,
     overview: {
       title: "Fernhill Coffee",
@@ -195,8 +198,9 @@ describe("verdict", () => {
     ]);
     const comparison = compareReports(earlier, later);
     expect(changeCounts(comparison)).toMatchObject({ fixed: 1, worse: 1 });
+    const points = Math.abs(comparison.scoreChange) === 1 ? "point" : "points";
     expect(verdict(comparison)).toBe(
-      `The score went up ${comparison.scoreChange} points, from ${earlier.score} (${earlier.grade}) to ${later.score} (${later.grade}): 1 check fixed and 1 check got worse.`,
+      `The score went up ${comparison.scoreChange} ${points}, from ${earlier.score} (${earlier.grade}) to ${later.score} (${later.grade}): 1 check fixed and 1 check got worse.`,
     );
   });
 

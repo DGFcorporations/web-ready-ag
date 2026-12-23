@@ -9,6 +9,7 @@ import {
   runSeoAudit,
 } from "../lib/seo-audit";
 import { CATEGORIES, GRADE_THRESHOLDS } from "../lib/seo-audit/grades";
+import { DIMENSION_ENGINES, DIMENSION_LAYERS } from "../lib/seo-audit/dimensions";
 import { compareReports } from "../lib/seo-audit/compare";
 import type { AuditReport } from "../lib/seo-audit/types";
 
@@ -95,6 +96,7 @@ function toTrpcError(err: unknown): TRPCError {
             err.code === "blocked" ||
             err.code === "http_error" ||
             err.code === "not_html" ||
+            err.code === "too_large" ||
             err.code === "redirects"
           ? "BAD_REQUEST"
           : "BAD_GATEWAY";
@@ -114,6 +116,10 @@ export const seoAuditRouter = createRouter({
       checkCount: CLASSIC_AUDIT_CHECK_COUNT,
       weightsTotal: CATEGORIES.reduce((total, category) => total + category.weight, 0),
       categories: CATEGORIES,
+      layers: DIMENSION_LAYERS,
+      engines: DIMENSION_ENGINES,
+      scoreFormula:
+        "Overall score is the average of three equally weighted scores: the category-weighted 74-check score, the average of the 7 layer scores and the average of the 4 engine scores (SEO, AEO, GEO, AIO).",
       gradeThresholds: GRADE_THRESHOLDS,
     };
   }),
@@ -134,9 +140,11 @@ export const seoAuditRouter = createRouter({
         });
       }
       try {
-        const apiKey = process.env.PAGESPEED_API_KEY;
+        const apiKey = process.env.PAGESPEED_API_KEY?.trim() || undefined;
 
-        return await runSeoAudit(validation.url.href, {
+        // Pass the trimmed user input so runSeoAudit can tell a bare domain from an
+        // explicit https:// URL and still try plain HTTP when HTTPS fails.
+        return await runSeoAudit(input.url.trim(), {
           pagespeed: {
             enabled: input.pagespeed ?? Boolean(apiKey),
             apiKey,
