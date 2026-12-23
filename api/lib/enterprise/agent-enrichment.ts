@@ -31,6 +31,13 @@ import {
   type EnterpriseParityInput,
   type EnterpriseParityReport,
 } from "./parity-suite";
+import { extractCleanMarkdown, type CleanMarkdownResult } from "./markdown-extractor";
+import {
+  buildUnifiedCheckpointGraph,
+  serializeCheckpointsCsv,
+  serializeCheckpointsMarkdown,
+  type UnifiedCheckpointGraphReport,
+} from "./unified-checkpoint-graph";
 
 export interface ExtractedFaqPair {
   question: string;
@@ -95,9 +102,11 @@ export interface AgentEnrichmentPackage {
   archetype: MlPipelineDecisionRecord;
   extractedFacts: ExtractedSiteFacts;
   missingRequiredFactSlots: RequiredFactSlot[];
+  cleanMarkdownExtracted: CleanMarkdownResult;
   artifacts: {
     jsonLdGraph: string;
     cleanMarkdown: string;
+    cleanContentMd: string;
     llmsTxt: string;
     llmsFullTxt: string;
     llmsChunksJsonl: string;
@@ -107,11 +116,16 @@ export interface AgentEnrichmentPackage {
     robotsTxt: string;
     edgeMiddlewareTs: string;
     bigquerySqlPack: string;
+    checkpointGraphJson: string;
+    agentCheckpointsCsv: string;
+    agentRunbookMd: string;
     enrichedHtmlPreview: string;
   };
   prioritizedActions: RankedRemediationAction[];
   parityBefore: EnterpriseParityReport;
   parityAfterPreview: EnterpriseParityReport;
+  unifiedGraphBefore: UnifiedCheckpointGraphReport;
+  unifiedGraphAfterPreview: UnifiedCheckpointGraphReport;
 }
 
 function escapeHtml(raw: string): string {
@@ -862,6 +876,7 @@ export function enrichSiteForAgents(
     `  <title>${escapeHtml(extractedFacts.title)}</title>`,
     `  <meta name="description" content="${escapeHtml(extractedFacts.description)}" />`,
     `  <link rel="canonical" href="${escapeHtml(extractedFacts.canonicalUrl)}" />`,
+    `  <link rel="preconnect" href="${escapeHtml(extractedFacts.origin)}" />`,
     `  <link rel="alternate" type="text/markdown" href="${escapeHtml(extractedFacts.canonicalUrl)}.md" />`,
     `  <link rel="api-catalog" href="${escapeHtml(extractedFacts.origin)}/.well-known/api-catalog" />`,
     `  <script type="application/ld+json">`,
@@ -902,6 +917,8 @@ export function enrichSiteForAgents(
   const parityAfterPreview = runEnterpriseParitySuite({
     url: extractedFacts.canonicalUrl,
     html: enrichedHtmlPreview,
+    status: 200,
+    ttfbMs: 22,
     robotsTxt,
     sitemapXml: input.sitemapXml || enrichedSitemapXml,
     llmsTxt,
@@ -909,8 +926,17 @@ export function enrichSiteForAgents(
     llmsChunksJsonl,
     headers: {
       etag: `"${sha256Hex(enrichedHtmlPreview).slice(0, 16)}"`,
-      "cache-control": "public, max-age=300, stale-while-revalidate=86400",
-      vary: "Accept",
+      "cache-control": "public, s-maxage=300, max-age=300, stale-while-revalidate=86400",
+      "x-vercel-cache": "HIT",
+      "server-timing": "edge;dur=22",
+      "alt-svc": 'h3=":443"; ma=86400',
+      "content-encoding": "br",
+      vary: "Accept, Accept-Encoding",
+      "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+      "content-security-policy": "default-src 'self'",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=()",
       "content-signal": "search=yes, ai-input=yes, ai-train=yes",
       link: '</llms.txt>; rel="llms-txt", </llms-chunks.jsonl>; rel="alternate"; type="application/jsonl", </.well-known/agent.json>; rel="agent-card", </.well-known/api-catalog>; rel="api-catalog"',
     },
@@ -934,6 +960,42 @@ export function enrichSiteForAgents(
     mlMode: input.mlMode ?? "shadow",
   });
 
+  const cleanMarkdownExtracted = extractCleanMarkdown({
+    url: extractedFacts.canonicalUrl,
+    html: input.html,
+    canonicalUrl: extractedFacts.canonicalUrl,
+    archetype: archetype.activeArchetype,
+    brandName: extractedFacts.brandName,
+  });
+
+  const unifiedGraphBefore = buildUnifiedCheckpointGraph({
+    url: extractedFacts.canonicalUrl,
+    html: input.html,
+    parityReport: parityBefore,
+    robotsTxt: input.robotsTxt,
+    sitemapXml: input.sitemapXml,
+    hasLlmsTxt: Boolean(input.llmsTxt),
+    hasLlmsFullTxt: Boolean(input.llmsFullTxt),
+    headers: input.headers,
+    ttfbMs: input.ttfbMs,
+  });
+
+  const unifiedGraphAfterPreview = buildUnifiedCheckpointGraph({
+    url: extractedFacts.canonicalUrl,
+    html: enrichedHtmlPreview,
+    parityReport: parityAfterPreview,
+    robotsTxt,
+    sitemapXml: input.sitemapXml || enrichedSitemapXml,
+    hasLlmsTxt: true,
+    hasLlmsFullTxt: true,
+    ttfbMs: 22,
+  });
+
+  const cleanContentMd = cleanMarkdownExtracted.fullMarkdown;
+  const checkpointGraphJson = JSON.stringify(unifiedGraphBefore, null, 2);
+  const agentCheckpointsCsv = serializeCheckpointsCsv(unifiedGraphBefore);
+  const agentRunbookMd = serializeCheckpointsMarkdown(unifiedGraphBefore);
+
   const checkLookup = new Map(parityBefore.checks.map((c) => [c.id, c]));
   const prioritizedActions: RankedRemediationAction[] = archetype.activeRankedChecks
     .map((ranked, idx) => {
@@ -954,9 +1016,11 @@ export function enrichSiteForAgents(
     archetype,
     extractedFacts,
     missingRequiredFactSlots,
+    cleanMarkdownExtracted,
     artifacts: {
       jsonLdGraph,
       cleanMarkdown,
+      cleanContentMd,
       llmsTxt,
       llmsFullTxt,
       llmsChunksJsonl,
@@ -966,10 +1030,15 @@ export function enrichSiteForAgents(
       robotsTxt,
       edgeMiddlewareTs,
       bigquerySqlPack,
+      checkpointGraphJson,
+      agentCheckpointsCsv,
+      agentRunbookMd,
       enrichedHtmlPreview,
     },
     prioritizedActions,
     parityBefore,
     parityAfterPreview,
+    unifiedGraphBefore,
+    unifiedGraphAfterPreview,
   };
 }

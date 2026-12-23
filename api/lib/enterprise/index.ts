@@ -11,4 +11,6 @@ export * from "./evaluator";
 export * from "./deterministic-ml";
 export * from "./bigquery-warehouse";
 export * from "./parity-suite";
+export * from "./markdown-extractor";
+export * from "./unified-checkpoint-graph";
 export * from "./agent-enrichment";

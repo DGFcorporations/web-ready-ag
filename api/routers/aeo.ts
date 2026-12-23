@@ -10,7 +10,17 @@ import {
 import { injectMeta, resolveRouteMeta } from "../lib/html-inject";
 import { WIKIDATA_ENTITIES } from "../lib/json-ld";
 import { mdLink, buildKeyPagesSection } from "../lib/llms-txt";
-import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES } from "../lib/url-guard";
+import {
+  MAX_HTML_BYTES,
+  MAX_ROBOTS_BYTES,
+  safeFetchText,
+  validatePublicAuditUrl,
+} from "../lib/url-guard";
+import {
+  extractCleanMarkdown,
+  UNIFIED_CHECKPOINT_COUNT,
+} from "../lib/enterprise";
+import { defaultLiveAuditGuard, extractClientKey } from "../lib/rate-limit";
 
 import { SITE_RELEASE_DATE } from "../lib/compare-catalog";
 
@@ -364,7 +374,7 @@ aeoRouter.get("/.well-known/agent.json", (c) => {
     schemaVersion: "1.0",
     name: "WEB-READY/AG Enterprise Search & Agent Enrichment Engine",
     description:
-      "Deterministic 74-check classic SEO, 36-check BigQuery/Semrush/Ahrefs/LLM parity, and schema enrichment platform for web crawlers, cloud LLMs, and local LLM engines.",
+      `Deterministic ${UNIFIED_CHECKPOINT_COUNT}-checkpoint unified graph (74 classic SEO + 33 Titan + 53 BigQuery/Semrush/Ahrefs/Vercel/Cloud/LLM parity), clean Markdown extraction, and schema enrichment platform for web crawlers, cloud LLMs, and local LLM engines.`,
     url: SITE_URL,
     provider: {
       organization: "WEB-READY/AG",
@@ -372,7 +382,9 @@ aeoRouter.get("/.well-known/agent.json", (c) => {
     },
     capabilities: {
       contentNegotiation: ["text/html", "text/markdown", "application/llm+json", "application/jsonl"],
+      unifiedCheckpointCount: UNIFIED_CHECKPOINT_COUNT,
       deterministicMlShadowScoring: true,
+      cleanMarkdownExtraction: true,
       localLlmChunkStream: true,
       zeroPenaltyBotGovernance: true,
     },
@@ -380,6 +392,7 @@ aeoRouter.get("/.well-known/agent.json", (c) => {
       llmsIndex: `${SITE_URL}/llms.txt`,
       llmsFullCorpus: `${SITE_URL}/llms-full.txt`,
       llmsRagChunksJsonl: `${SITE_URL}/llms-chunks.jsonl`,
+      markdownExtractorApi: `${SITE_URL}/api/markdown`,
       aiPolicy: `${SITE_URL}/ai.txt`,
       sitemapIndex: `${SITE_URL}/sitemap.xml`,
       titanAuditApi: `${SITE_URL}/api/titan-audit`,
@@ -390,6 +403,71 @@ aeoRouter.get("/.well-known/agent.json", (c) => {
   c.header("Content-Type", "application/json; charset=utf-8");
   applyFastCrawlHeaders(c, serialized);
   return c.body(serialized);
+});
+
+// Agent Clean Markdown Extraction Endpoint (Offline POST & Rate-Limited SSRF-Guarded Live GET)
+aeoRouter.post("/api/markdown", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body.url !== "string" || typeof body.html !== "string") {
+    return c.json({ error: "Expected JSON payload with string `url` and `html`." }, 400);
+  }
+  if (body.html.length > MAX_HTML_BYTES) {
+    return c.json({ error: "HTML payload exceeds maximum allowed size." }, 413);
+  }
+  const validation = validatePublicAuditUrl(body.url);
+  if (!validation.ok || !validation.url) {
+    return c.json({ error: validation.reason || "Blocked URL." }, 400);
+  }
+  const extracted = extractCleanMarkdown({
+    url: validation.url.toString(),
+    html: body.html,
+    archetype: typeof body.archetype === "string" ? body.archetype : undefined,
+    brandName: typeof body.brandName === "string" ? body.brandName : undefined,
+  });
+  const accept = (c.req.header("accept") || "").toLowerCase();
+  if (accept.includes("text/markdown") || accept.includes("text/plain")) {
+    c.header("Content-Type", "text/markdown; charset=utf-8");
+    c.header("Vary", "Accept");
+    applyFastCrawlHeaders(c, extracted.fullMarkdown);
+    return c.body(extracted.fullMarkdown);
+  }
+  return c.json(extracted);
+});
+
+aeoRouter.get("/api/markdown", async (c) => {
+  const targetUrl = c.req.query("url");
+  if (!targetUrl) {
+    return c.json({ error: "Missing required `url` query parameter." }, 400);
+  }
+  const validation = validatePublicAuditUrl(targetUrl);
+  if (!validation.ok || !validation.url) {
+    return c.json({ error: validation.reason || "Blocked URL." }, 400);
+  }
+  const slot = defaultLiveAuditGuard.acquire(extractClientKey(c.req.raw));
+  if (!slot.allowed) {
+    return c.json({ error: slot.reason || "Rate limit exceeded." }, 429);
+  }
+  try {
+    const res = await safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES });
+    if (!res.ok) {
+      return c.json({ error: `Failed to fetch target URL (HTTP ${res.status ?? 0}).` }, 502);
+    }
+    const extracted = extractCleanMarkdown({
+      url: res.finalUrl || validation.url.toString(),
+      html: res.text,
+    });
+    const format = (c.req.query("format") || "").toLowerCase();
+    const accept = (c.req.header("accept") || "").toLowerCase();
+    if (format === "json" || accept.includes("application/json")) {
+      return c.json(extracted);
+    }
+    c.header("Content-Type", "text/markdown; charset=utf-8");
+    c.header("Vary", "Accept");
+    applyFastCrawlHeaders(c, extracted.fullMarkdown);
+    return c.body(extracted.fullMarkdown);
+  } finally {
+    slot.release();
+  }
 });
 
 // Comprehensive LLMs Full Text (128k+ Token Corpus for Brave/Claude & OpenAI)

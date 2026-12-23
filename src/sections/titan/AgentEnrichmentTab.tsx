@@ -3,6 +3,7 @@ import { Check, Copy, Cpu } from "lucide-react";
 import {
   ENTERPRISE_PARITY_CHECK_COUNT,
   MODEL_REGISTRY,
+  UNIFIED_CHECKPOINT_COUNT,
   enrichSiteForAgents,
   type AgentEnrichmentPackage,
   type EnterpriseParityCheck,
@@ -34,6 +35,10 @@ const DEFAULT_SAMPLE_HTML = `<!doctype html>
 type ArtifactKey = keyof AgentEnrichmentPackage["artifacts"];
 
 const ARTIFACT_TABS: Array<{ key: ArtifactKey; label: string; targetPath: string }> = [
+  { key: "cleanContentMd", label: "Clean Agent Markdown", targetPath: "clean-content.md" },
+  { key: "agentRunbookMd", label: "160-Checkpoint Runbook", targetPath: "agent-runbook.md" },
+  { key: "agentCheckpointsCsv", label: "16-Column Agent CSV", targetPath: "agent-checkpoints.csv" },
+  { key: "checkpointGraphJson", label: "Unified DAG JSON", targetPath: "checkpoint-graph.json" },
   { key: "jsonLdGraph", label: "OWL @graph JSON-LD", targetPath: "schema/entity-graph.jsonld" },
   { key: "llmsChunksJsonl", label: "llms-chunks.jsonl (Local LLM)", targetPath: "public/llms-chunks.jsonl" },
   { key: "agentCardJson", label: "A2A agent.json", targetPath: "public/.well-known/agent.json" },
@@ -94,12 +99,10 @@ export default function AgentEnrichmentTab() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h3 className="text-white text-[20px] font-bold">
-              BigQuery, Semrush, Ahrefs &amp; Cloud/Local LLM Parity ({ENTERPRISE_PARITY_CHECK_COUNT} Checks)
+              BigQuery, Semrush, Ahrefs, Vercel/Cloud &amp; LLM Parity ({ENTERPRISE_PARITY_CHECK_COUNT} Checks · {UNIFIED_CHECKPOINT_COUNT} Unified Checkpoints)
             </h3>
             <p className="text-[#8A8A8A] text-[13px] mt-1">
-              Merges {ENTERPRISE_PARITY_CHECK_COUNT} missing enterprise checks with pinned deterministic ML
-              shadow classification and synthesizes exact backend artifacts for search crawlers, cloud LLMs,
-              and local 4K–32K LLM engines.
+              Unifies {UNIFIED_CHECKPOINT_COUNT} deterministic checkpoints (74 classic + 33 Titan + {ENTERPRISE_PARITY_CHECK_COUNT} enterprise parity) into a cycle-free {pkg.unifiedGraphBefore.graph.nodeCount}-node DAG with exact 16-column agent goals, clean Markdown extraction, and pinned shadow ML.
             </p>
           </div>
           <div className="flex items-center gap-4 font-mono">
@@ -176,7 +179,7 @@ export default function AgentEnrichmentTab() {
           onClick={handleRunEnrichment}
           className="bg-[#C8A45C] text-[#0A0A0A] font-semibold text-[13px] px-5 py-2.5 hover:bg-[#D4BC7E] transition-colors flex items-center gap-2"
         >
-          <Cpu size={15} /> Run 36-Check Enterprise Parity &amp; Deterministic ML Enrichment
+          <Cpu size={15} /> Run {UNIFIED_CHECKPOINT_COUNT}-Checkpoint Unified Graph &amp; Deterministic ML Enrichment
         </button>
       </div>
 
@@ -264,10 +267,52 @@ export default function AgentEnrichmentTab() {
         </div>
       </div>
 
+      <div className="bg-[#141414] border border-[#2A2A2A] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C]">
+            Unified {pkg.unifiedGraphBefore.totalCheckpoints}-Checkpoint Graph ({pkg.unifiedGraphBefore.graph.nodeCount} Nodes · Cycle-Free DAG) — 4 Engines &amp; 6 Industry Benchmarks
+          </h4>
+          <span className="font-mono text-[11px] text-[#22C55E]">
+            Preview Unified Score: {pkg.unifiedGraphAfterPreview.overallScore}/100 ({pkg.unifiedGraphAfterPreview.grade}) · Clean MD Savings: {pkg.cleanMarkdownExtracted.metrics.tokenSavingsPct}%
+          </span>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {(["seo", "aeo", "geo", "aio"] as const).map((eng) => {
+            const cur = pkg.unifiedGraphBefore.engineBenchmarks[eng];
+            const aft = pkg.unifiedGraphAfterPreview.engineBenchmarks[eng];
+            return (
+              <div key={eng} className="bg-[#0A0A0A] border border-[#2A2A2A] p-3 font-mono">
+                <div className="text-[11px] uppercase text-[#C8A45C] font-bold">{cur.name} Engine</div>
+                <div className="text-white text-[18px] font-bold mt-1">
+                  {cur.score} → <span className="text-[#22C55E]">{aft.score}</span>
+                </div>
+                <div className="text-[10px] text-[#8A8A8A]">
+                  {cur.totalCheckpoints} checkpoints · target {cur.benchmarkTarget}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
+          {Object.values(pkg.unifiedGraphBefore.industryBenchmarks).map((bm) => {
+            const bmAfter = pkg.unifiedGraphAfterPreview.industryBenchmarks[bm.benchmark];
+            return (
+              <div key={bm.benchmark} className="bg-[#0A0A0A] border border-[#222222] p-2.5 font-mono">
+                <div className="text-[10px] uppercase text-[#8A8A8A]">{bm.benchmark}</div>
+                <div className="text-white text-[14px] font-bold mt-0.5">
+                  {bm.score} → <span className="text-[#22C55E]">{bmAfter.score}</span>
+                </div>
+                <div className="text-[10px] text-[#6B7280]">{bm.totalCheckpoints} checks</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="bg-[#141414] border border-[#2A2A2A] p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C]">
-            Drop-In Agent Backend Enrichment Bundle (9 Production Files)
+            Drop-In Agent Backend Enrichment Bundle ({ARTIFACT_TABS.length} Interactive Views · 15 Files)
           </h4>
           <button
             type="button"
@@ -310,7 +355,7 @@ export default function AgentEnrichmentTab() {
 
       <div
         role="region"
-        aria-label="Enterprise Parity 36 Checks"
+        aria-label={`Enterprise Parity ${ENTERPRISE_PARITY_CHECK_COUNT} Checks`}
         className="bg-[#141414] border border-[#2A2A2A] p-5 space-y-3"
       >
         <h4 className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#C8A45C]">

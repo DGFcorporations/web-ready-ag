@@ -159,8 +159,25 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
       url: "https://austinclinic.example.com/",
       html: "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>",
     });
-    expect(parity.checks).toHaveLength(36);
+    expect(parity.checks).toHaveLength(53);
     expect(parity.mlDecision.mode).toBe("shadow");
+
+    const extractedMd = await publicCaller.enterprise.extractMarkdown({
+      url: "https://austinclinic.example.com/",
+      html: "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>",
+    });
+    expect(extractedMd.fullMarkdown).toContain("# Austin Longevity Clinic");
+    expect(extractedMd.chunks.length).toBeGreaterThan(0);
+
+    const unified = await publicCaller.enterprise.runUnifiedCheckpointGraph({
+      url: "https://austinclinic.example.com/",
+      html: "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>",
+    });
+    expect(unified.report.totalCheckpoints).toBe(160);
+    expect(unified.report.cycleFree).toBe(true);
+    expect(unified.report.graph.nodeCount).toBe(177);
+    expect(unified.csv.trim().split("\n")).toHaveLength(161);
+    expect(unified.markdownRunbook).toContain("Unified 160-Checkpoint Agent Execution Runbook");
 
     const bq = await publicCaller.enterprise.analyzeBigQueryWarehouse({
       domain: "austinclinic.example.com",

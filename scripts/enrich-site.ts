@@ -19,6 +19,7 @@ interface CliConfig {
   htmlFile?: string;
   outDir?: string;
   asJson: boolean;
+  markdownOnly: boolean;
 }
 
 function parseArgs(argv: string[]): CliConfig {
@@ -26,18 +27,21 @@ function parseArgs(argv: string[]): CliConfig {
   let htmlFile: string | undefined;
   let outDir: string | undefined;
   let asJson = false;
+  let markdownOnly = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--json") {
       asJson = true;
+    } else if (arg === "--markdown" || arg === "--markdown-only") {
+      markdownOnly = true;
     } else if (arg === "--html-file") {
       htmlFile = argv[++i];
     } else if (arg === "--out-dir") {
       outDir = argv[++i];
     } else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--out-dir <dir>] [--json]",
+        "Usage: npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--out-dir <dir>] [--json] [--markdown-only]",
       );
       process.exit(0);
     } else if (!arg.startsWith("-") && !url) {
@@ -50,7 +54,7 @@ function parseArgs(argv: string[]): CliConfig {
   if (!url) {
     throw new Error("A target URL is required. Pass --help for usage.");
   }
-  return { url, htmlFile, outDir, asJson };
+  return { url, htmlFile, outDir, asJson, markdownOnly };
 }
 
 async function main() {
@@ -95,6 +99,7 @@ async function main() {
     await mkdir(outRoot, { recursive: true });
     await Promise.all([
       writeFile(path.join(outRoot, "entity-graph.jsonld"), pkg.artifacts.jsonLdGraph, "utf8"),
+      writeFile(path.join(outRoot, "clean-content.md"), pkg.artifacts.cleanContentMd, "utf8"),
       writeFile(path.join(outRoot, "llms.txt"), pkg.artifacts.llmsTxt, "utf8"),
       writeFile(path.join(outRoot, "llms-full.txt"), pkg.artifacts.llmsFullTxt, "utf8"),
       writeFile(path.join(outRoot, "llms-chunks.jsonl"), pkg.artifacts.llmsChunksJsonl, "utf8"),
@@ -104,8 +109,16 @@ async function main() {
       writeFile(path.join(outRoot, "robots.txt"), pkg.artifacts.robotsTxt, "utf8"),
       writeFile(path.join(outRoot, "edge-fast-path.ts"), pkg.artifacts.edgeMiddlewareTs, "utf8"),
       writeFile(path.join(outRoot, "bigquery-warehouse.sql"), pkg.artifacts.bigquerySqlPack, "utf8"),
+      writeFile(path.join(outRoot, "checkpoint-graph.json"), pkg.artifacts.checkpointGraphJson, "utf8"),
+      writeFile(path.join(outRoot, "agent-checkpoints.csv"), pkg.artifacts.agentCheckpointsCsv, "utf8"),
+      writeFile(path.join(outRoot, "agent-runbook.md"), pkg.artifacts.agentRunbookMd, "utf8"),
       writeFile(path.join(outRoot, "enriched-preview.html"), pkg.artifacts.enrichedHtmlPreview, "utf8"),
     ]);
+  }
+
+  if (cfg.markdownOnly) {
+    process.stdout.write(pkg.artifacts.cleanContentMd);
+    return;
   }
 
   if (cfg.asJson) {
@@ -113,14 +126,25 @@ async function main() {
     return;
   }
 
+  const g = pkg.unifiedGraphBefore;
+  const gAfter = pkg.unifiedGraphAfterPreview;
   console.log(
-    `Enterprise Parity & Agent Enrichment for ${pkg.extractedFacts.canonicalUrl}:`,
+    `Enterprise Parity & Unified ${g.totalCheckpoints}-Checkpoint Enrichment for ${pkg.extractedFacts.canonicalUrl}:`,
   );
   console.log(
     `- Archetype (rule): ${pkg.archetype.ruleArchetype} | Shadow ML (${pkg.archetype.shadow?.modelId ?? "off"}): ${pkg.archetype.shadow?.predictedArchetype ?? "off"} (p=${pkg.archetype.shadow?.topProbability ?? 0})`,
   );
   console.log(
-    `- Enterprise Parity Score: ${pkg.parityBefore.overallScore}/100 (${pkg.parityBefore.grade}) -> Post-Enrichment Preview: ${pkg.parityAfterPreview.overallScore}/100 (${pkg.parityAfterPreview.grade})`,
+    `- Enterprise Parity Score (53 Checks): ${pkg.parityBefore.overallScore}/100 (${pkg.parityBefore.grade}) -> Post-Enrichment Preview: ${pkg.parityAfterPreview.overallScore}/100 (${pkg.parityAfterPreview.grade})`,
+  );
+  console.log(
+    `- Unified Graph (${g.totalCheckpoints} Checkpoints, ${g.graph.nodeCount} Nodes, cycleFree=${g.cycleFree}): ${g.overallScore}/100 (${g.grade}) -> Preview ${gAfter.overallScore}/100 (${gAfter.grade})`,
+  );
+  console.log(
+    `- 4-Engine Benchmarks (Preview): SEO=${gAfter.engineBenchmarks.seo.score} AEO=${gAfter.engineBenchmarks.aeo.score} GEO=${gAfter.engineBenchmarks.geo.score} AIO=${gAfter.engineBenchmarks.aio.score}`,
+  );
+  console.log(
+    `- Clean Markdown Extraction: ${pkg.cleanMarkdownExtracted.metrics.wordCount} words, ${pkg.cleanMarkdownExtracted.metrics.markdownTokenEstimate} tokens (${pkg.cleanMarkdownExtracted.metrics.tokenSavingsPct}% token savings), ${pkg.cleanMarkdownExtracted.metrics.chunkCount} local-LLM chunks`,
   );
   console.log(
     `- Missing Required Fact Slots (never fabricated): ${pkg.missingRequiredFactSlots.length}`,

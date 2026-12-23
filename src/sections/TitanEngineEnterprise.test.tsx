@@ -362,7 +362,7 @@ describe("TitanEngineMatrix Enterprise 4-Layer Tab", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
   });
 
-  it("renders Enterprise Parity & ML tab (36 checks, deterministic ML shadow telemetry, and agent backend enrichment bundle) plus Generator WebMCP artifacts", () => {
+  it("renders Enterprise Parity & ML tab (53 parity checks, 160-checkpoint DAG, deterministic ML shadow telemetry, and agent backend enrichment bundle) plus Generator WebMCP artifacts", () => {
     render(
       <MemoryRouter>
         <TitanEngineMatrix />
@@ -375,8 +375,9 @@ describe("TitanEngineMatrix Enterprise 4-Layer Tab", () => {
     expect(parityTab.getAttribute("aria-pressed")).toBe("true");
 
     expect(
-      screen.getByText(/BigQuery, Semrush, Ahrefs & Cloud\/Local LLM Parity/i),
+      screen.getByText(/BigQuery, Semrush, Ahrefs, Vercel\/Cloud & LLM Parity/i),
     ).toBeTruthy();
+    expect(screen.getByText(/Unified 160-Checkpoint Graph/i)).toBeTruthy();
     expect(screen.getByText(/Deterministic ML Shadow Telemetry/i)).toBeTruthy();
     expect(screen.getByText(/archetype-linear-v1/i)).toBeTruthy();
     expect(screen.getAllByText(/llms-chunks\.jsonl/i).length).toBeGreaterThan(0);

@@ -19,12 +19,16 @@ import {
   TRAINING_CRAWLER_BOTS,
   analyzeCrawlLogs,
   analyzeBigQueryWarehouse,
+  buildUnifiedCheckpointGraph,
   classifyAiReferralSource,
   corroborateCrossSourceEntities,
   enrichSiteForAgents,
   evaluateEnterprise4Layers,
   evaluateGeoPromptBenchmark,
+  extractCleanMarkdown,
   runEnterpriseParitySuite,
+  serializeCheckpointsCsv,
+  serializeCheckpointsMarkdown,
   type ExternalEntitySourceType,
   type GeoPromptRunInput,
   type LlmEngineId,
@@ -38,6 +42,9 @@ import {
   validatePublicAuditUrl,
 } from "../lib/url-guard";
 import { crawlMultipleSites, crawlSite } from "../lib/site-crawler";
+import { auditHtmlOffline } from "../lib/seo-audit";
+import { auditHtmlAgainstTitanStandard } from "../lib/titan-engine";
+import { defaultLiveAuditGuard, extractClientKey } from "../lib/rate-limit";
 
 const MAX_URL_LENGTH = 2048;
 
@@ -635,7 +642,7 @@ export const enterpriseRouter = createRouter({
           .optional(),
       }),
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const validation = validatePublicAuditUrl(input.url);
       if (!validation.ok || !validation.origin || !validation.url) {
         throw new TRPCError({
@@ -643,6 +650,14 @@ export const enterpriseRouter = createRouter({
           message: validation.reason || "Blocked URL.",
         });
       }
+      const slot = defaultLiveAuditGuard.acquire(extractClientKey(ctx.req));
+      if (!slot.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: slot.reason || "Too many live enrichment requests.",
+        });
+      }
+      try {
       const origin = validation.origin;
       const [pageRes, robotsRes, sitemapRes, llmsRes, llmsFullRes, chunksRes, apiCatRes, agentCardRes] =
         await Promise.all([
@@ -681,6 +696,135 @@ export const enterpriseRouter = createRouter({
         brandNameOverride: input.brandNameOverride,
         targetLocalContextTokens: input.targetLocalContextTokens,
       });
+      } finally {
+        slot.release();
+      }
+    }),
+
+  extractMarkdown: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        html: z.string().max(MAX_HTML_BYTES),
+        archetype: z.string().max(64).optional(),
+        brandName: z.string().max(255).optional(),
+        maxChunkTokens: z.number().int().min(128).max(1024).optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok || !validation.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      return extractCleanMarkdown({
+        url: validation.url.toString(),
+        html: input.html,
+        archetype: input.archetype,
+        brandName: input.brandName,
+        maxChunkTokens: input.maxChunkTokens,
+      });
+    }),
+
+  extractLiveMarkdown: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        maxChunkTokens: z.number().int().min(128).max(1024).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok || !validation.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      const slot = defaultLiveAuditGuard.acquire(extractClientKey(ctx.req));
+      if (!slot.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: slot.reason || "Too many live markdown extraction requests.",
+        });
+      }
+      try {
+        const pageRes = await safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES });
+        if (!pageRes.ok) {
+          throw new TRPCError({
+            code: "BAD_GATEWAY",
+            message: `Failed to fetch target URL (HTTP ${pageRes.status ?? 0}).`,
+          });
+        }
+        return extractCleanMarkdown({
+          url: pageRes.finalUrl || validation.url.toString(),
+          html: pageRes.text,
+          maxChunkTokens: input.maxChunkTokens,
+        });
+      } finally {
+        slot.release();
+      }
+    }),
+
+  runUnifiedCheckpointGraph: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        html: z.string().max(MAX_HTML_BYTES),
+        headers: z.record(z.string().max(128), z.string().max(4096)).optional(),
+        robotsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        sitemapXml: z.string().max(MAX_ROBOTS_BYTES * 2).optional(),
+        hasLlmsTxt: z.boolean().optional(),
+        hasLlmsFullTxt: z.boolean().optional(),
+        ttfbMs: z.number().min(0).max(60_000).optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok || !validation.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      const canonical = validation.url.toString();
+      const classicReport = auditHtmlOffline({
+        url: canonical,
+        html: input.html,
+        headers: input.headers,
+        robotsTxt: input.robotsTxt,
+        hasLlmsTxt: input.hasLlmsTxt,
+        ttfbMs: input.ttfbMs,
+      });
+      const titanReport = auditHtmlAgainstTitanStandard({
+        url: canonical,
+        html: input.html,
+        robotsTxt: input.robotsTxt,
+        sitemapXml: input.sitemapXml,
+        hasLlmsTxt: input.hasLlmsTxt,
+        hasLlmsFullTxt: input.hasLlmsFullTxt,
+        ttfbMs: input.ttfbMs,
+        pageHeaders: input.headers,
+      });
+      const report = buildUnifiedCheckpointGraph({
+        url: canonical,
+        html: input.html,
+        classicReport,
+        titanLayers: titanReport.layers,
+        robotsTxt: input.robotsTxt,
+        sitemapXml: input.sitemapXml,
+        hasLlmsTxt: input.hasLlmsTxt,
+        hasLlmsFullTxt: input.hasLlmsFullTxt,
+        headers: input.headers,
+        ttfbMs: input.ttfbMs,
+      });
+      return {
+        report,
+        csv: serializeCheckpointsCsv(report),
+        markdownRunbook: serializeCheckpointsMarkdown(report),
+      };
     }),
 
   recordEntityCorroboration: adminQuery

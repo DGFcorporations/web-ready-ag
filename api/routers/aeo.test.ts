@@ -150,4 +150,24 @@ describe("llms.txt standard Markdown links (Lighthouse llms-txt audit)", () => {
     const paramFenceCheck = json.audit.layers[0].checks.find((c) => c.label.includes("query-parameter crawl fence"));
     expect(paramFenceCheck?.passed).toBe(false);
   });
+
+  it("extracts clean agent Markdown via POST /api/markdown with Accept negotiation and blocks SSRF on GET /api/markdown", async () => {
+    const mdRes = await aeoRouter.request("/api/markdown", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "text/markdown" },
+      body: JSON.stringify({
+        url: "https://docs.example.com/guide",
+        html: "<!doctype html><html lang='en'><head><title>Guide</title></head><body><main><h1>Agent Guide</h1><p>Deterministic crawl specs.</p></main></body></html>",
+      }),
+    });
+    expect(mdRes.status).toBe(200);
+    expect(mdRes.headers.get("content-type")).toContain("text/markdown");
+    expect(mdRes.headers.get("vary")).toContain("Accept");
+    const mdText = await mdRes.text();
+    expect(mdText).toContain("# Agent Guide");
+    expect(mdText).toContain("content_sha256:");
+
+    const ssrfRes = await aeoRouter.request("/api/markdown?url=http://127.0.0.1:8080/secret");
+    expect(ssrfRes.status).toBe(400);
+  });
 });
