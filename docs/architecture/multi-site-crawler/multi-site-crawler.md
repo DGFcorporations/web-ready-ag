@@ -1,7 +1,7 @@
 # Subsystem Contract: In-House Multi-Site Crawler
 
-- **Status:** IMPLEMENTED (owner 1A, 2A, 3C on 2026-12-22 — Slices 1–3 complete locally; pending independent lead review & qoder-cli final gate)
-- **Owner decision of record:** `1B` (2026-12-20) + `1A, 2A, 3C` (2026-12-22) — build Slices 1–3 of the in-house multi-site crawler with `respectRobotsTxt: true` default and zero artificial caps.
+- **Status:** IMPLEMENTED (owner 1A/2A/3C + 1B on 2026-12-22 — all 4 slices complete locally; pending independent lead review & qoder-cli final gate)
+- **Owner decision of record:** `1B` (2026-12-20) + `1A, 2A, 3C` (2026-12-22) + `1B` (2026-12-22, Slice 4 UI tab approved).
 - **Upstream:** `docs/plans/2026-10-23-web-ag-dominance-platform-contract.md` (7-Layer Titan + Enterprise 4-Layer engine), `docs/architecture/agent-readiness/agent-readiness-layer.md` (Agent-Readiness Layer)
 - **Downstream consumers:** Admin tRPC `enterprise` router, local Node CLI (`scripts/crawl-sites.ts`), optional Dashboard UI tab (Slice 4)
 - **Constraint of record:** 100% self-owned. No paid services, no external APIs, no new runtime npm dependencies, no database schema changes.
@@ -92,13 +92,15 @@
 #### [NEW] scripts/crawl-sites.ts
 - **Responsibility:** Local Node CLI with no artificial caps and `--json` / `--ignore-robots` flags.
 
-### Slice 4 (DEFERRED per Owner Decision `1A`) — Admin Multi-Site Crawl UI Tab
+### Slice 4 (APPROVED per Owner Decision `1B`, 2026-12-22) — Admin Multi-Site Crawl UI Tab
 #### [NEW] src/sections/titan/SiteCrawlTab.tsx
-- **Responsibility:** Admin-only multi-site crawl form and comparison matrix matching existing dark/gold design tokens.
+- **Responsibility:** Admin-only multi-site crawl form and comparison matrix matching existing dark/gold design tokens (uses erased `import type` only — zero runtime server imports).
+#### [MODIFY] src/sections/titan/presets.ts
+- **Boundary Change:** Add `"crawl"` to `WorkbenchTab` union type.
 #### [MODIFY] src/sections/TitanEngineMatrix.tsx
-- **Boundary Change:** Wire optional `SiteCrawlTab`.
+- **Boundary Change:** Wire `SiteCrawlTab` tab button and panel.
 #### [MODIFY] src/sections/TitanEngineEnterprise.test.tsx
-- **Boundary Change:** Render tests for single-site, multi-site, and truncated/blocked states.
+- **Boundary Change:** Render tests for single-site, multi-site, truncated/blocked, and auth-error states.
 
 ### Contract Document
 #### [NEW] docs/architecture/multi-site-crawler/multi-site-crawler.md
@@ -123,11 +125,11 @@
 - **Automated Verification Commands:** `npm test`, `npm run check`, `npm run lint`, `npm run build` — all exit 0 per slice.
 - **Manual / Live Verification:** Run `scripts/crawl-sites.ts --json` against 2 owned domains; confirm subrequest counts, orphan/broken-link reporting, and clean exit.
 - **Independent Gate:** Non-authoring lead review, then `qoder-cli` final gate; no push without owner decision.
-- **Status:** IMPLEMENTED (owner 1A, 2A, 3C on 2026-12-22)
+- **Status:** IMPLEMENTED (Slices 1–4 complete locally on 2026-12-22)
 
 ## 9. Open Decisions (Resolved 2026-12-22)
 
-- **D-1 Implementation Scope — RESOLVED (`1A`):** Build Slices 1–3 now (single-site BFS crawler, multi-site batch rollup, admin-only API, and local Node CLI); defer Slice 4 (Dashboard UI tab).
+- **D-1 Implementation Scope — RESOLVED (`1A`, then `1B`):** Slices 1–3 landed first; Slice 4 (Dashboard UI tab) approved via owner `1B` (2026-12-22).
 - **D-2 `robots.txt` Default Policy — RESOLVED (`2A`):** `respectRobotsTxt: true` by default, with explicit admin/CLI override (`respectRobotsTxt: false` / `--ignore-robots`).
 - **D-3 Budget Caps — RESOLVED (`3C`):** No artificial caps implemented. Optional limits remain available if explicitly passed by caller; uncapped by default.
 

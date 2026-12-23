@@ -23,6 +23,7 @@ import EnterpriseAuditTab from "./titan/EnterpriseAuditTab";
 import ClassicAuditTab from "./titan/ClassicAuditTab";
 import GeneratorTab from "./titan/GeneratorTab";
 import PipelineTab from "./titan/PipelineTab";
+import SiteCrawlTab from "./titan/SiteCrawlTab";
 import {
   createDefaultAudit,
   createDefaultBundle,
@@ -340,6 +341,18 @@ export default function TitanEngineMatrix({ compact = false }: TitanEngineMatrix
           >
             <span className="text-[#C8A45C]" aria-hidden="true">74</span> Classic 74-Check Audit
           </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === "crawl"}
+            onClick={() => setActiveTab("crawl")}
+            className={`px-5 py-3 font-mono text-[12px] uppercase tracking-[0.08em] flex items-center gap-2 border-b-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#C8A45C] focus-visible:outline-offset-2 ${
+              activeTab === "crawl"
+                ? "border-[#C8A45C] text-white bg-[#141414]"
+                : "border-transparent text-[#8A8A8A] hover:text-white"
+            }`}
+          >
+            <span className="text-[#C8A45C]" aria-hidden="true">MS</span> Multi-Site Crawl
+          </button>
         </div>
 
           {activeTab === "enterprise" && auditResult.enterpriseAudit && (
@@ -350,6 +363,8 @@ export default function TitanEngineMatrix({ compact = false }: TitanEngineMatrix
           )}
 
           {activeTab === "classic" && <ClassicAuditTab />}
+
+          {activeTab === "crawl" && <SiteCrawlTab />}
 
           {activeTab === "pipeline" && (
             <PipelineTab
