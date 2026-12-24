@@ -84,7 +84,7 @@ const UNMEASURED_RE =
 const PRODUCT_CAPABILITY_RE = /product-capability row|excluded from client score/i;
 const POSITIVE_NO_BLOCK_RE = /no (?:gptbot|claudebot|perplexitybot|oai-searchbot|google-extended) block/i;
 const MISSING_RE =
-  /(?:^|[\s;,.=])(missing|absent|not present|not found|none found|no json-ld|no @graph|no sitemap directive|0 h1\(s\)|0 json-ld block\(s\)|0 question heading\(s\)|0 html table\(s\)|no structured data|no structured html data table|no semantic <table|has no [a-z0-9 -]+|there is no [a-z0-9 -]+|couldn(?:'|’)t find(?: an?)? [a-z0-9 -]+|http 404|returned http 404|\/llms\.txt missing|\/llms-full\.txt missing)(?:$|[\s;,.])/i;
+  /(?:^|[\s;,.=])(missing|absent|not present|not found|none found|no json-ld|no @graph|no sitemap directive|no xml sitemap|0 h1\(s\)|0 json-ld block\(s\)|0 question heading\(s\)|0 html table\(s\)|no structured data(?: table)?|no structured html data table|no semantic <table[^>]*>|has no [a-z0-9 -]+|there is no [a-z0-9 -]+|couldn(?:'|’)t find(?: an?)? [a-z0-9 -]+|http 404|returned http 404|\/llms\.txt missing|\/llms-full\.txt missing)(?:$|[\s;,.>:()/])/i;
 
 function normalizeStatus(row: UnifiedCheckpointRow): RequiredFindingStatus {
   const measured = row.measured_value || "";

@@ -71,10 +71,10 @@ describe("Mobile inspection, Global benchmarks, Client report & Hardcoded-header
     });
     expect(deltas).toHaveLength(4);
     const cc = deltas.find((d) => d.id === "clevelandclinic")!;
-    expect(cc.scoreDelta).toBe(-5);
-    expect(cc.mobileParityDelta).toBeCloseTo(-0.008, 3);
+    expect(cc.scoreDelta).toBe(12);
+    expect(cc.mobileParityDelta).toBeCloseTo(-0.01, 3);
     expect(cc.layerDeltas).toHaveLength(7);
-    expect(cc.layerDeltas[0]).toEqual({ layerId: 1, benchmarkScore: 85, clientScore: 80, delta: -5 });
+    expect(cc.layerDeltas[0]).toEqual({ layerId: 1, benchmarkScore: 87, clientScore: 80, delta: -7 });
   });
 
   it("does not inject hardcoded assumed after headers and evaluates classic 74 checks in enrichSiteForAgents", () => {

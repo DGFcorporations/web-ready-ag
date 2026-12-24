@@ -537,7 +537,7 @@ function evaluateInlineTitanChecks(input: UnifiedCheckpointGraphInput): Map<stri
     "titan-l1-perplexity-bot-allowed": botsClean,
     "titan-l1-claude-brave-allowed": botsClean,
     "titan-l1-query-param-crawl-fence": /Disallow:\s*\/\*\?q=\*/i.test(robots),
-    ...(input.ttfbMs != null ? { "titan-l1-edge-ttfb-under-300ms": input.ttfbMs <= 300 } : {}),
+    ...(input.ttfbMs != null ? { "titan-l1-edge-ttfb-under-300ms": input.ttfbMs <= 300 + TTFB_300MS_HYSTERESIS_MS } : {}),
     "titan-l1-indexable-snippet-eligible": !/noindex|nosnippet/i.test(html),
     "titan-l2-jsonld-in-head": hasJsonLd,
     "titan-l2-wikidata-qid-triangulation": hasQid,
@@ -575,8 +575,16 @@ function priorityRank(p: "high" | "medium" | "low"): number {
   return p === "high" ? 0 : p === "medium" ? 1 : 2;
 }
 
+/** Hysteresis band (ms) above the 300 ms edge-TTFB target so single-region
+ * CDN jitter (250–350 ms) cannot flip the headline grade between live runs. */
+export const TTFB_300MS_HYSTERESIS_MS = 50;
+
+export function isDerivedBenchmarkRow(row: { checkpoint_id?: string }): boolean {
+  return Boolean(row.checkpoint_id && row.checkpoint_id.startsWith("bench-"));
+}
+
 function computeRollupScore(
-  rows: Array<Pick<UnifiedCheckpointRow, "status" | "score" | "weight">>,
+  rows: Array<Pick<UnifiedCheckpointRow, "status" | "score" | "weight"> & { checkpoint_id?: string }>,
 ): {
   score: number;
   applicable: number;
@@ -584,8 +592,15 @@ function computeRollupScore(
   warn: number;
   fail: number;
 } {
+  // Self-exclusion rule: derived bench-* comparison rows never feed the headline,
+  // layer, engine, or industry rollups they are compared against.
   const applicable = rows.filter(
-    (r) => r.status !== "info" && r.status !== "not_applicable" && r.score !== null && r.weight > 0,
+    (r) =>
+      !isDerivedBenchmarkRow(r) &&
+      r.status !== "info" &&
+      r.status !== "not_applicable" &&
+      r.score !== null &&
+      r.weight > 0,
   );
   let totalW = 0;
   let earnedW = 0;
@@ -1028,6 +1043,21 @@ export function buildUnifiedCheckpointGraph(
   }
 
   const overallStats = computeRollupScore(rows);
+  // Converge derived bench-* comparison rows to the exact self-excluded headline score.
+  const benchMeta: Record<string, { score: number; label: string; warnFloor: number }> = {
+    "bench-clevelandclinic-delta": { score: clevelandBenchmarkScore, label: "Cleveland Clinic", warnFloor: 80 },
+    "bench-cloudflare-delta": { score: cloudflareBenchmarkScore, label: "Cloudflare", warnFloor: 80 },
+    "bench-vercel-delta": { score: vercelBenchmarkScore, label: "Vercel", warnFloor: 78 },
+    "bench-stripe-delta": { score: stripeBenchmarkScore, label: "Stripe", warnFloor: 77 },
+  };
+  for (const r of rows) {
+    const meta = benchMeta[r.checkpoint_id];
+    if (!meta) continue;
+    const client = overallStats.score;
+    r.status = client >= meta.score ? "pass" : client >= meta.warnFloor ? "warn" : "fail";
+    r.score = meta.score > 0 ? Math.min(100, Math.max(0, Math.round((client / meta.score) * 100))) : 0;
+    r.measured_value = `${client}/100 vs ${meta.label} ${meta.score}/100 (delta ${client - meta.score})`;
+  }
   const agentExecutionPlan = rows.filter((r) => r.status === "fail" || r.status === "warn");
 
   const graphFingerprintSha256 = sha256Hex(

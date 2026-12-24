@@ -62,6 +62,29 @@ function parseArgs(argv: string[]): CliConfig {
   return { url, htmlFile, outDir, asJson, markdownOnly };
 }
 
+function median(values: number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+async function fetchWithRetry(
+  url: string,
+  opts: Parameters<typeof safeFetchText>[1],
+  attempts = 3,
+): ReturnType<typeof safeFetchText> {
+  let last!: Awaited<ReturnType<typeof safeFetchText>>;
+  for (let i = 0; i < attempts; i += 1) {
+    last = await safeFetchText(url, opts);
+    if (last.ok && last.status !== null) return last;
+    if (i + 1 < attempts) {
+      await new Promise((r) => setTimeout(r, 250 * (i + 1)));
+    }
+  }
+  return last;
+}
+
 async function main() {
   const cfg = parseArgs(process.argv.slice(2));
   let html = "";
@@ -80,18 +103,24 @@ async function main() {
     if (!validation.ok || !validation.origin || !validation.url) {
       throw new Error(validation.reason || "Blocked URL.");
     }
+    const targetUrl = validation.url.toString();
     const mobileUserAgent =
       "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 WebReadyAG-MobileAudit/1.0";
-    const [pageRes, mobilePageRes, robRes, smRes, llmsRes] = await Promise.all([
-      safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES }),
-      safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES, userAgent: mobileUserAgent }),
+    const [pageRes, mobilePageRes, robRes, smRes, llmsRes, ttfbSample2, ttfbSample3] = await Promise.all([
+      fetchWithRetry(targetUrl, { maxBytes: MAX_HTML_BYTES }),
+      fetchWithRetry(targetUrl, { maxBytes: MAX_HTML_BYTES, userAgent: mobileUserAgent }),
       safeFetchText(`${validation.origin}/robots.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
       safeFetchText(`${validation.origin}/sitemap.xml`, { maxBytes: MAX_ROBOTS_BYTES * 2 }),
       safeFetchText(`${validation.origin}/llms.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
+      safeFetchText(targetUrl, { maxBytes: 4096 }),
+      safeFetchText(targetUrl, { maxBytes: 4096 }),
     ]);
     html = pageRes.text;
     headers = pageRes.headers;
-    ttfbMs = pageRes.status === null ? undefined : pageRes.ttfbMs;
+    const ttfbSamples = [pageRes, ttfbSample2, ttfbSample3]
+      .filter((r) => r.status !== null && Number.isFinite(r.ttfbMs))
+      .map((r) => r.ttfbMs);
+    ttfbMs = median(ttfbSamples);
     mobileHtml = mobilePageRes.ok ? mobilePageRes.text : undefined;
     mobileTtfbMs = mobilePageRes.status === null ? undefined : mobilePageRes.ttfbMs;
     robotsTxt = robRes.ok ? robRes.text : undefined;
