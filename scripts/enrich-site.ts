@@ -106,20 +106,30 @@ async function main() {
     const targetUrl = validation.url.toString();
     const mobileUserAgent =
       "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 WebReadyAG-MobileAudit/1.0";
-    const [pageRes, mobilePageRes, robRes, smRes, llmsRes, ttfbSample2, ttfbSample3] = await Promise.all([
+    const [pageRes, mobilePageRes, robRes, smRes, llmsRes] = await Promise.all([
       fetchWithRetry(targetUrl, { maxBytes: MAX_HTML_BYTES }),
       fetchWithRetry(targetUrl, { maxBytes: MAX_HTML_BYTES, userAgent: mobileUserAgent }),
       safeFetchText(`${validation.origin}/robots.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
       safeFetchText(`${validation.origin}/sitemap.xml`, { maxBytes: MAX_ROBOTS_BYTES * 2 }),
       safeFetchText(`${validation.origin}/llms.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
-      safeFetchText(targetUrl, { maxBytes: 4096 }),
-      safeFetchText(targetUrl, { maxBytes: 4096 }),
     ]);
+    // Measure warm edge TTFB sequentially (3 lightweight probes after initial fetch)
+    // so concurrent TLS/socket contention does not inflate live TTFB variance.
+    const warmSamples: number[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const probe = await safeFetchText(targetUrl, { maxBytes: 4096 });
+      if (probe.status !== null && Number.isFinite(probe.ttfbMs)) {
+        warmSamples.push(probe.ttfbMs);
+      }
+    }
     html = pageRes.text;
     headers = pageRes.headers;
-    const ttfbSamples = [pageRes, ttfbSample2, ttfbSample3]
-      .filter((r) => r.status !== null && Number.isFinite(r.ttfbMs))
-      .map((r) => r.ttfbMs);
+    const ttfbSamples =
+      warmSamples.length > 0
+        ? warmSamples
+        : pageRes.status !== null && Number.isFinite(pageRes.ttfbMs)
+          ? [pageRes.ttfbMs]
+          : [];
     ttfbMs = median(ttfbSamples);
     mobileHtml = mobilePageRes.ok ? mobilePageRes.text : undefined;
     mobileTtfbMs = mobilePageRes.status === null ? undefined : mobilePageRes.ttfbMs;

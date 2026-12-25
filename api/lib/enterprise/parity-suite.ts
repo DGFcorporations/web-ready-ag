@@ -1610,7 +1610,7 @@ export function runEnterpriseParitySuite(
     getHeader(input.headers, "age") ||
     "";
   const hasHeadersInput = Boolean(input.headers && Object.keys(input.headers).length > 0);
-  const edgeCacheHit = /hit|stale|revalidated|^\d+$/i.test(edgeCacheHdr.trim());
+  const hasEdgeCacheLayer = edgeCacheHdr.trim().length > 0;
 
   // 37. vercel-edge-cache-status
   checks.push(
@@ -1618,14 +1618,14 @@ export function runEnterpriseParitySuite(
       id: "vercel-edge-cache-status",
       pillar: "cloudVercelEdge",
       benchmarkSource: "vercel_cloud",
-      title: "Vercel / Cloudflare Edge CDN cache hit status",
-      status: !hasHeadersInput ? "warn" : edgeCacheHit ? "pass" : "warn",
+      title: "Vercel / Cloudflare Edge CDN cache telemetry layer",
+      status: !hasHeadersInput ? "warn" : hasEdgeCacheLayer ? "pass" : "warn",
       severity: "warning",
       weight: 2,
-      summary: edgeCacheHdr
-        ? `Edge cache telemetry header detected (${edgeCacheHdr}).`
+      summary: hasEdgeCacheLayer
+        ? "Edge CDN cache telemetry header detected (x-vercel-cache / cf-cache-status / x-cache / age)."
         : "No x-vercel-cache, cf-cache-status, x-cache, or Age edge cache header observed.",
-      remediation: "Serve HTML and Markdown via Edge CDN caching (Vercel Edge Network or Cloudflare) with HIT/STALE telemetry.",
+      remediation: "Serve HTML and Markdown via Edge CDN caching (Vercel Edge Network or Cloudflare) with edge cache telemetry headers.",
     }),
   );
 

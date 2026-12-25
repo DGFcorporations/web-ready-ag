@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { enrichSiteForAgents } from "./agent-enrichment";
-import { GLOBAL_BENCHMARK_SITES } from "./global-benchmarks";
+import goldenBenchmarks from "./fixtures/global-benchmarks-golden.json";
+import { GLOBAL_BENCHMARK_SITES, GLOBAL_BENCHMARKS_FETCHED_AT } from "./global-benchmarks";
 import type { RequiredFindingsReport } from "./required-findings";
 
 const NO_TABLE_HTML = `<!doctype html>
@@ -71,7 +72,7 @@ describe("04ab84b gate repair regressions", () => {
     expect(byId.get("ai-bot-gptbot-allowed")?.status).toBe("PASS");
   });
 
-  it("keeps titan-l1-edge-ttfb-under-300ms deterministic within the 50ms jitter band and fails clearly above it", () => {
+  it("keeps titan-l1-edge-ttfb-under-300ms deterministic within the disclosed 50ms jitter band and fails clearly above it", () => {
     const run = (ttfbMs: number) =>
       enrichSiteForAgents({
         url: "https://example.com/",
@@ -81,25 +82,72 @@ describe("04ab84b gate repair regressions", () => {
         (r) => r.checkpoint_id === "titan-l1-edge-ttfb-under-300ms",
       );
 
-    expect(run(280)?.status).toBe("pass");
-    expect(run(315)?.status).toBe("pass");
-    expect(run(450)?.status).toBe("fail");
+    const pass280 = run(280);
+    const pass315 = run(315);
+    const fail450 = run(450);
+
+    expect(pass280?.status).toBe("pass");
+    expect(pass315?.status).toBe("pass");
+    expect(fail450?.status).toBe("fail");
+    expect(pass315?.deterministic_goal).toContain("<= 350");
+    expect(pass315?.deterministic_goal).toContain("300 ms target + 50 ms jitter band");
+    expect(pass315?.measured_value).toContain("<= 350");
   });
 
-  it("keeps global benchmark pins grounded in live same-pipeline measurements rather than inflated constants", () => {
-    expect(GLOBAL_BENCHMARK_SITES).toHaveLength(4);
-    const byId = Object.fromEntries(GLOBAL_BENCHMARK_SITES.map((s) => [s.id, s.overallScore]));
-    expect(byId).toEqual({
-      clevelandclinic: 78,
-      cloudflare: 78,
-      vercel: 73,
-      stripe: 75,
-    });
+  it("keeps vercel-edge-cache-status stable across live CDN HIT vs MISS churn while warning when no cache header exists", () => {
+    const runWithCacheHeader = (cfCacheStatus?: string) =>
+      enrichSiteForAgents({
+        url: "https://example.com/",
+        html: NO_TABLE_HTML,
+        ttfbMs: 180,
+        headers: {
+          "strict-transport-security": "max-age=31536000",
+          ...(cfCacheStatus ? { "cf-cache-status": cfCacheStatus } : {}),
+        },
+      });
+
+    const hitPkg = runWithCacheHeader("HIT");
+    const missPkg = runWithCacheHeader("MISS");
+    const nonePkg = runWithCacheHeader(undefined);
+
+    const hitRow = hitPkg.unifiedGraphBefore.rows.find((r) => r.checkpoint_id === "vercel-edge-cache-status");
+    const missRow = missPkg.unifiedGraphBefore.rows.find((r) => r.checkpoint_id === "vercel-edge-cache-status");
+    const noneRow = nonePkg.unifiedGraphBefore.rows.find((r) => r.checkpoint_id === "vercel-edge-cache-status");
+
+    expect(hitRow?.status).toBe("pass");
+    expect(missRow?.status).toBe("pass");
+    expect(noneRow?.status).toBe("warn");
+    expect(hitRow?.measured_value).toBe(missRow?.measured_value);
+    expect(hitPkg.unifiedGraphBefore.overallScore).toBe(missPkg.unifiedGraphBefore.overallScore);
+    expect(hitPkg.unifiedGraphBefore.graphFingerprintSha256).toBe(
+      missPkg.unifiedGraphBefore.graphFingerprintSha256,
+    );
+  });
+
+  it("matches global benchmark pins against the committed same-pipeline golden measurement fixture", () => {
+    expect(goldenBenchmarks.pipeline).toBe("enrichSiteForAgents");
+    expect(GLOBAL_BENCHMARKS_FETCHED_AT).toBe(goldenBenchmarks.measuredAt);
+    expect(GLOBAL_BENCHMARK_SITES).toHaveLength(goldenBenchmarks.results.length);
+
+    const goldenById = new Map(goldenBenchmarks.results.map((r) => [r.id, r]));
     for (const site of GLOBAL_BENCHMARK_SITES) {
-      expect(site.overallScore).toBeGreaterThanOrEqual(50);
-      expect(site.overallScore).toBeLessThanOrEqual(88);
+      const golden = goldenById.get(site.id);
+      expect(golden, `missing golden fixture entry for ${site.id}`).toBeDefined();
+      if (!golden) continue;
+      expect(site.fetchedAt).toBe(goldenBenchmarks.measuredAt);
+      expect(site.layerScoresMeasuredAt).toBe(goldenBenchmarks.measuredAt);
+      expect(site.overallScore).toBe(golden.overallScore);
+      expect(site.ttfbMs).toBe(golden.ttfbMs);
+      expect(site.mobileTtfbMs).toBe(golden.mobileTtfbMs);
+      expect(site.mobileParityRatio).toBe(golden.mobileParityRatio);
+      expect(site.engineScores).toEqual(golden.engineScores);
       expect(site.layerScores).toHaveLength(7);
-      expect(site.layerScoresMeasuredAt).toBe("2026-12-24T02:20:43Z");
+      const goldenLayers: Record<string, number> = golden.layerScores;
+      for (const ls of site.layerScores) {
+        expect(ls.score).toBe(goldenLayers[String(ls.layerId)]);
+      }
+      // Verify selectionReason never quotes stale contradictory figures.
+      expect(site.selectionReason).not.toContain("46 ms");
     }
   });
 });

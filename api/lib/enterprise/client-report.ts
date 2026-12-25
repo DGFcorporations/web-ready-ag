@@ -369,7 +369,7 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
       <tbody>${benchmarkLayerRows}</tbody>
     </table>
   </div>
-  <p class="sub" style="margin-top:6px">Overall/engine baselines measured live via plain public HTTP GETs (${escHtml(GLOBAL_BENCHMARKS_FETCHED_AT)}); seven-layer rollups re-measured at ${escHtml(g.benchmarkDeltas[0]?.layerScoresMeasuredAt ?? "not measured")}. Zero paid APIs. Excluded candidate: ${escHtml(excludedNote)}</p>
+  <p class="sub" style="margin-top:6px">All overall, engine, and seven-layer baselines measured live via plain public HTTP GETs through the same enrichment pipeline (${escHtml(GLOBAL_BENCHMARKS_FETCHED_AT)}). Zero paid APIs. Excluded candidate: ${escHtml(excludedNote)}</p>
 
   <h2>7-Layer Summary</h2>
   <div class="table-wrap">

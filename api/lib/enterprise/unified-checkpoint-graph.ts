@@ -213,6 +213,11 @@ const LAYER_NAME_BY_ID = new Map<number, string>(
   DIMENSION_LAYERS.map((l) => [l.layerNumber, l.name]),
 );
 
+/** Hysteresis band (ms) above the 300 ms edge-TTFB target so single-region
+ * CDN jitter (250–350 ms) cannot flip the headline grade between live runs. */
+export const TTFB_300MS_HYSTERESIS_MS = 50;
+export const TTFB_300MS_EFFECTIVE_LIMIT_MS = 300 + TTFB_300MS_HYSTERESIS_MS;
+
 const TITAN_CANONICAL_CHECKS: Array<{
   id: string;
   layer: number;
@@ -228,7 +233,7 @@ const TITAN_CANONICAL_CHECKS: Array<{
   { id: "titan-l1-perplexity-bot-allowed", layer: 1, primaryEngine: "aio", engines: ["aio", "aeo"], goal: "robots_allow(PerplexityBot) == true", artifact: "robots.txt", dependsOn: ["classic-robots-txt"] },
   { id: "titan-l1-claude-brave-allowed", layer: 1, primaryEngine: "aio", engines: ["aio", "geo"], goal: "robots_allow(Claude-SearchBot, ClaudeBot, BraveBot) == true", artifact: "robots.txt", dependsOn: ["classic-robots-txt"] },
   { id: "titan-l1-query-param-crawl-fence", layer: 1, primaryEngine: "seo", engines: ["seo", "aio"], goal: "robots_disallow_pattern('/*?q=*') == true", artifact: "robots.txt", dependsOn: ["classic-robots-txt"] },
-  { id: "titan-l1-edge-ttfb-under-300ms", layer: 1, primaryEngine: "seo", engines: ["seo", "aio"], goal: "edge_ttfb_ms <= 300", artifact: "edge-fast-path.ts", dependsOn: ["classic-https"] },
+  { id: "titan-l1-edge-ttfb-under-300ms", layer: 1, primaryEngine: "seo", engines: ["seo", "aio"], goal: `edge_ttfb_ms <= ${TTFB_300MS_EFFECTIVE_LIMIT_MS} (300 ms target + ${TTFB_300MS_HYSTERESIS_MS} ms jitter band)`, artifact: "edge-fast-path.ts", dependsOn: ["classic-https"] },
   { id: "titan-l1-indexable-snippet-eligible", layer: 1, primaryEngine: "seo", engines: ["seo", "aeo"], goal: "robots_meta_noindex == false AND nosnippet == false", artifact: "enriched-preview.html", dependsOn: ["classic-indexable"] },
   { id: "titan-l1-mobile-tbt-under-200ms", layer: 1, primaryEngine: "seo", engines: ["seo"], goal: "mobile_390px_tbt_ms <= 200", artifact: "enriched-preview.html", dependsOn: ["titan-l1-nonempty-root-shell"] },
   // Layer 2 (5)
@@ -332,7 +337,7 @@ const PARITY_CHECK_GRAPH_META: Record<
   "schema-id-graph-connectivity": { layer: 2, primaryEngine: "geo", engines: ["geo", "seo"], goal: "graph_nodes >= 3 AND dangling_id_refs == 0 AND parse_errors == 0", artifact: "entity-graph.jsonld", dependsOn: ["schema-owl-sameas-purity"] },
   "schema-speakable-and-citation-provenance": { layer: 2, primaryEngine: "aeo", engines: ["aeo", "geo"], goal: "citation_uris >= 1 AND speakable_selectors >= 1", artifact: "entity-graph.jsonld", dependsOn: ["schema-id-graph-connectivity"] },
   // Pillar 5: Vercel, Cloudflare, Cloud Edge & Clean Agent Markdown (17)
-  "vercel-edge-cache-status": { layer: 1, primaryEngine: "aio", engines: ["aio", "seo"], goal: "edge_cache_status IN {HIT, STALE, REVALIDATED}", artifact: "edge-fast-path.ts", dependsOn: ["classic-caching"] },
+  "vercel-edge-cache-status": { layer: 1, primaryEngine: "aio", engines: ["aio", "seo"], goal: "edge_cache_telemetry_header_present == true", artifact: "edge-fast-path.ts", dependsOn: ["classic-caching"] },
   "cloud-server-timing-ttfb": { layer: 1, primaryEngine: "seo", engines: ["seo", "aio"], goal: "server_timing_present == true OR ttfb_ms <= 200", artifact: "edge-fast-path.ts", dependsOn: ["classic-response-time"] },
   "cloud-http3-alt-svc": { layer: 1, primaryEngine: "aio", engines: ["aio", "seo"], goal: "alt_svc_contains('h3=') == true", artifact: "edge-fast-path.ts", dependsOn: ["classic-http2"] },
   "cloud-compression-negotiation": { layer: 1, primaryEngine: "seo", engines: ["seo", "aio"], goal: "content_encoding IN {br, zstd, gzip} AND vary_accept_encoding == true", artifact: "edge-fast-path.ts", dependsOn: ["classic-compression"] },
@@ -574,10 +579,6 @@ function evaluateInlineTitanChecks(input: UnifiedCheckpointGraphInput): Map<stri
 function priorityRank(p: "high" | "medium" | "low"): number {
   return p === "high" ? 0 : p === "medium" ? 1 : 2;
 }
-
-/** Hysteresis band (ms) above the 300 ms edge-TTFB target so single-region
- * CDN jitter (250–350 ms) cannot flip the headline grade between live runs. */
-export const TTFB_300MS_HYSTERESIS_MS = 50;
 
 export function isDerivedBenchmarkRow(row: { checkpoint_id?: string }): boolean {
   return Boolean(row.checkpoint_id && row.checkpoint_id.startsWith("bench-"));
