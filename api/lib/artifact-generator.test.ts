@@ -4,6 +4,7 @@ import {
   type ArtifactGeneratorInput,
 } from "./artifact-generator";
 import { auditHtmlAgainstTitanStandard } from "./titan-engine";
+import { auditAgentReadiness } from "./enterprise/agent-readiness";
 import { lintLlmsTxt } from "./llms-txt";
 
 describe("Layer 1-7 Titan Code Artifact Generator (artifact-generator)", () => {
@@ -126,5 +127,80 @@ describe("Layer 1-7 Titan Code Artifact Generator (artifact-generator)", () => {
       ttfbMs: 45,
     });
     expect(audit.overallScore).toBe(100);
+  });
+
+  it("binds verified non-Florida Wikidata Q-IDs for out-of-state properties (never false Florida Q812) while maintaining 100/100 score", () => {
+    const austinBundle = generateTitanLayerArtifacts({
+      domain: "https://austinclinic.example.com",
+      brandName: "Austin Regenerative Clinic",
+      niche: "Longevity Medicine",
+      city: "Austin",
+      state: "TX",
+      services: ["Peptide Therapy"],
+      startingPrice: "$250/mo",
+    });
+    expect(austinBundle.jsonLdGraph).toContain("https://www.wikidata.org/entity/Q16559");
+    expect(austinBundle.jsonLdGraph).not.toContain("Q812");
+
+    const audit = auditHtmlAgainstTitanStandard({
+      url: austinBundle.normalizedDomain,
+      html: austinBundle.fullHtmlPreview,
+      robotsTxt: austinBundle.robotsTxt,
+      hasLlmsTxt: true,
+      hasLlmsFullTxt: true,
+      ttfbMs: 45,
+    });
+    expect(audit.overallScore).toBe(100);
+  });
+
+  it("emits RFC 9727 api-catalog JSON when apiEndpoints are provided and CSP-safe WebMCP artifacts", () => {
+    const withApis = generateTitanLayerArtifacts({
+      ...sampleInput,
+      apiEndpoints: [
+        {
+          anchor: "https://apexmedspa.example.com/api/v1",
+          serviceDesc: "https://apexmedspa.example.com/openapi.json",
+          serviceDoc: "https://apexmedspa.example.com/docs",
+          statusUrl: "https://apexmedspa.example.com/health",
+        },
+      ],
+    });
+
+    const artifacts = withApis.agentReadinessArtifacts;
+    expect(artifacts).toBeDefined();
+    expect(artifacts?.apiCatalogJson).toBeDefined();
+
+    // Validate generated catalog with slice-1 auditor
+    const check = auditAgentReadiness({
+      html: artifacts!.formAttributeSnippet,
+      pageHeaders: { Link: '</.well-known/api-catalog>; rel="api-catalog"' },
+      apiCatalog: {
+        status: 200,
+        contentType: 'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"',
+        body: artifacts!.apiCatalogJson!,
+        truncated: false,
+      },
+      agentsJson: null,
+    });
+    expect(check.apiCatalog.state).toBe("valid");
+    expect(check.webmcp.declarativeTools).toBeGreaterThanOrEqual(1);
+    expect(check.status).toBe("pass");
+    expect(check.score).toBe(100);
+
+    // Invariant I-4: zero inline script bodies in generated artifacts
+    const inlineScriptRe = /<script\b[^>]*>[\s\S]*?\S[\s\S]*?<\/script>/i;
+    expect(inlineScriptRe.test(artifacts!.webmcpToolsJs)).toBe(false);
+    expect(inlineScriptRe.test(artifacts!.formAttributeSnippet)).toBe(false);
+    expect(inlineScriptRe.test(artifacts!.apiCatalogJson!)).toBe(false);
+
+    // Feature detection covers both namespaces and exits safely when absent
+    expect(artifacts!.webmcpToolsJs).toContain("document.modelContext");
+    expect(artifacts!.webmcpToolsJs).toContain("navigator.modelContext");
+    expect(artifacts!.webmcpToolsJs).toContain("registerTool");
+
+    // Without apiEndpoints, apiCatalogJson is omitted while WebMCP artifacts are still emitted
+    const withoutApis = generateTitanLayerArtifacts(sampleInput);
+    expect(withoutApis.agentReadinessArtifacts?.apiCatalogJson).toBeUndefined();
+    expect(withoutApis.agentReadinessArtifacts?.webmcpToolsJs).toBeTruthy();
   });
 });

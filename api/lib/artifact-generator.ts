@@ -1,11 +1,24 @@
 import {
   WIKIDATA_ENTITIES,
   PRIMARY_AUTHORITY_CITATIONS,
-  resolveCityWikidataUri,
+  resolveVerifiedGeoWikidata,
   buildUnifiedGraphJsonLd,
 } from "./json-ld";
 import { buildCanonicalRobotsTxt, WEB_AG_LAYERS } from "./titan-engine";
 import { mdLink } from "./llms-txt";
+
+export interface ApiEndpointSpec {
+  anchor: string;
+  serviceDesc?: string;
+  serviceDoc?: string;
+  statusUrl?: string;
+}
+
+export interface AgentReadinessArtifacts {
+  apiCatalogJson?: string;
+  webmcpToolsJs: string;
+  formAttributeSnippet: string;
+}
 
 export interface ArtifactGeneratorInput {
   domain: string;
@@ -17,6 +30,8 @@ export interface ArtifactGeneratorInput {
   startingPrice?: string;
   /** ISO date (YYYY-MM-DD…) for WebPage.dateModified; defaults to today (UTC). */
   dateModified?: string;
+  /** Optional public API endpoints to emit an RFC 9727 api-catalog JSON artifact. */
+  apiEndpoints?: ApiEndpointSpec[];
 }
 
 export interface GeneratedLayerArtifact {
@@ -45,6 +60,7 @@ export interface TitanArtifactBundle {
   indexNowPayload: string;
   fullHtmlPreview: string;
   layerArtifacts: GeneratedLayerArtifact[];
+  agentReadinessArtifacts?: AgentReadinessArtifacts;
 }
 
 function escapeHtml(raw: string): string {
@@ -84,7 +100,7 @@ function buildLayer2JsonLdGraph(params: {
   niche: string;
   city: string;
   state: string;
-  cityWikidata: string;
+  cityWikidata: string | null;
   services: string[];
   startingPrice: string;
   dateModified: string;
@@ -102,12 +118,12 @@ function buildLayer2JsonLdGraph(params: {
       sameAs: [
         WIKIDATA_ENTITIES.searchEngineOptimization,
         WIKIDATA_ENTITIES.knowledgeGraph,
-        cityWikidata,
+        ...(cityWikidata ? [cityWikidata] : []),
       ],
       areaServed: {
         "@type": "City",
         name: city,
-        sameAs: cityWikidata,
+        ...(cityWikidata ? { sameAs: cityWikidata } : {}),
       },
     },
     {
@@ -118,7 +134,7 @@ function buildLayer2JsonLdGraph(params: {
       description: definitionHeadline,
       url: origin,
       priceRange: startingPrice,
-      sameAs: cityWikidata,
+      ...(cityWikidata ? { sameAs: cityWikidata } : {}),
       address: {
         "@type": "PostalAddress",
         addressLocality: city,
@@ -167,7 +183,7 @@ function buildLayer2JsonLdGraph(params: {
       name: `${brandName} | ${niche} in ${city}, ${state}`,
       headline: definitionHeadline,
       description: definitionHeadline,
-      sameAs: cityWikidata,
+      ...(cityWikidata ? { sameAs: cityWikidata } : {}),
       mainEntity: WIKIDATA_ENTITIES.searchEngineOptimization,
       isPartOf: { "@id": `${origin}/#website` },
       about: { "@id": `${origin}/#organization` },
@@ -270,7 +286,7 @@ function buildLayer5InfoboxAndFanOutHtml(params: {
   niche: string;
   city: string;
   state: string;
-  cityWikidata: string;
+  cityWikidata: string | null;
   services: string[];
   startingPrice: string;
   dateModified: string;
@@ -292,7 +308,7 @@ function buildLayer5InfoboxAndFanOutHtml(params: {
     `        <tr><th scope="row">Primary Category</th><td>${escapeHtml(niche)}</td></tr>`,
     `        <tr><th scope="row">Canonical URL</th><td>${escapeHtml(origin)}/</td></tr>`,
     `        <tr><th scope="row">Service Market</th><td>${escapeHtml(city)}, ${escapeHtml(state)}</td></tr>`,
-    `        <tr><th scope="row">Wikidata Location Q-ID</th><td>${escapeHtml(cityWikidata)}</td></tr>`,
+    `        <tr><th scope="row">Wikidata Location Q-ID</th><td>${escapeHtml(cityWikidata ?? "unverified")}</td></tr>`,
     `        <tr><th scope="row">Starting Price</th><td>${escapeHtml(startingPrice)}</td></tr>`,
     `        <tr><th scope="row">Target Retrieval Engines</th><td>Google, Perplexity, OpenAI, Brave Search (Claude)</td></tr>`,
     `      </tbody>`,
@@ -337,7 +353,8 @@ export function generateTitanLayerArtifacts(input: ArtifactGeneratorInput): Tita
       ? input.services.map((s) => s.trim())
       : ["Primary Consultation", "Managed Implementation", "Priority Support"];
 
-  const cityWikidata = resolveCityWikidataUri(city);
+  const verifiedGeo = resolveVerifiedGeoWikidata(city, state);
+  const cityWikidata = verifiedGeo.cityUri ?? verifiedGeo.stateUri ?? null;
   const robotsTxt = buildCanonicalRobotsTxt(origin);
   const dateModified = /^\d{4}-\d{2}-\d{2}/.test(input.dateModified || "")
     ? (input.dateModified as string)
@@ -390,7 +407,7 @@ export function generateTitanLayerArtifacts(input: ArtifactGeneratorInput): Tita
     `| Entity | ${brandName} |`,
     `| Canonical Domain | ${origin} |`,
     `| Niche | ${niche} |`,
-    `| Primary Market | ${city}, ${state} (${cityWikidata}) |`,
+    `| Primary Market | ${city}, ${state}${cityWikidata ? ` (${cityWikidata})` : " (Wikidata Q-ID unverified)"} |`,
     `| Starting Price | ${startingPrice} |`,
     `| Target Engines | Google, Perplexity, OpenAI, Brave Search (Claude) |`,
     ``,
@@ -519,6 +536,71 @@ export function generateTitanLayerArtifacts(input: ArtifactGeneratorInput): Tita
     },
   ];
 
+  const apiCatalogJson =
+    input.apiEndpoints && input.apiEndpoints.length > 0
+      ? JSON.stringify(
+          {
+            linkset: input.apiEndpoints.map((ep) => {
+              const entry: Record<string, unknown> = { anchor: ep.anchor };
+              if (ep.serviceDesc) {
+                entry["service-desc"] = [{ href: ep.serviceDesc, type: "application/openapi+json" }];
+              }
+              if (ep.serviceDoc) {
+                entry["service-doc"] = [{ href: ep.serviceDoc, type: "text/html" }];
+              }
+              if (ep.statusUrl) {
+                entry["status"] = [{ href: ep.statusUrl, type: "application/json" }];
+              }
+              return entry;
+            }),
+          },
+          null,
+          2,
+        )
+      : undefined;
+
+  const toolBaseName = toSlug(brandName).replace(/-/g, "_");
+  const webmcpToolsJs = [
+    "// External CSP-safe WebMCP tool registration (no inline script required).",
+    "// Feature-detects current document.modelContext and legacy navigator.modelContext.",
+    "(function registerWebMcpTools() {",
+    "  const mc =",
+    "    typeof document !== 'undefined' && document.modelContext",
+    "      ? document.modelContext",
+    "      : typeof navigator !== 'undefined' && navigator.modelContext",
+    "        ? navigator.modelContext",
+    "        : null;",
+    "  if (!mc || typeof mc.registerTool !== 'function') return;",
+    "  mc.registerTool({",
+    `    name: "${toolBaseName}_request_consultation",`,
+    `    description: "Submit a consultation inquiry for ${brandName} (${niche}).",`,
+    "    inputSchema: {",
+    '      type: "object",',
+    "      properties: {",
+    '        email: { type: "string", description: "Contact email address" },',
+    '        service: { type: "string", description: "Requested service" }',
+    "      },",
+    '      required: ["email"]',
+    "    },",
+    "    execute: async function (params) {",
+    `      return { ok: true, target: "${origin}/contact", params };`,
+    "    }",
+    "  });",
+    "})();",
+    "",
+  ].join("\n");
+
+  const formAttributeSnippet = [
+    `<form action="${escapeHtml(origin)}/contact" method="post"`,
+    `      toolname="${escapeHtml(toolBaseName)}_request_consultation"`,
+    `      tooldescription="Request a consultation with ${escapeHtml(brandName)}">`,
+    '  <label>Email <input type="email" name="email" required /></label>',
+    `  <button type="submit">Request Consultation</button>`,
+    "</form>",
+    '<!-- Load WebMCP tool script externally to preserve strict CSP: -->',
+    '<script src="/webmcp-tools.js" defer></script>',
+  ].join("\n");
+
   return {
     normalizedDomain: origin,
     brandName,
@@ -535,5 +617,10 @@ export function generateTitanLayerArtifacts(input: ArtifactGeneratorInput): Tita
     indexNowPayload,
     fullHtmlPreview,
     layerArtifacts,
+    agentReadinessArtifacts: {
+      ...(apiCatalogJson !== undefined ? { apiCatalogJson } : {}),
+      webmcpToolsJs,
+      formAttributeSnippet,
+    },
   };
 }

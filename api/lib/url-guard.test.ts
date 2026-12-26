@@ -259,5 +259,95 @@ describe("SSRF-Safe URL Guard & Live Probe Auditor (url-guard)", () => {
       expect(outcome.audit.overallScore).toBe(expectedAverage);
       expect(outcome.audit.nextSingleLayerToExecute.layerNumber).toBe(1);
     });
+
+    it("fetches /.well-known/api-catalog and /.well-known/agents.json without exceeding 7 fetches or crawling catalog links", async () => {
+      const baseHtml = `<!doctype html><html lang="en"><head><meta charset="UTF-8" /><title>API Site</title></head><body><h1>API</h1><form action="/run" toolname="runQuery" tooldescription="Run query"></form></body></html>`;
+      const requested: string[] = [];
+      const mockFetch: typeof fetch = async (input) => {
+        const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        requested.push(urlStr);
+        if (urlStr.endsWith("/.well-known/api-catalog")) {
+          return new Response(
+            JSON.stringify({
+              linkset: [
+                {
+                  anchor: "https://api-site.example.com/v1",
+                  "service-desc": [{ href: "https://api-site.example.com/should-not-fetch-openapi.json" }],
+                },
+              ],
+            }),
+            {
+              status: 200,
+              headers: {
+                "content-type": 'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"',
+              },
+            },
+          );
+        }
+        if (urlStr.endsWith("/.well-known/agents.json")) {
+          return new Response(JSON.stringify({ version: "1.0" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (urlStr.endsWith("/robots.txt")) {
+          return new Response("User-agent: *\nAllow: /\n", { status: 200 });
+        }
+        return new Response(baseHtml, {
+          status: 200,
+          headers: {
+            "content-type": "text/html",
+            link: '</.well-known/api-catalog>; rel="api-catalog"',
+          },
+        });
+      };
+
+      const outcome = await probeAndAuditLiveUrl("https://api-site.example.com/", {
+        fetchImpl: mockFetch,
+      });
+
+      expect(requested.length).toBeLessThanOrEqual(7);
+      expect(requested.some((u) => u.endsWith("/.well-known/api-catalog"))).toBe(true);
+      expect(requested.some((u) => u.endsWith("/.well-known/agents.json"))).toBe(true);
+      expect(requested.some((u) => u.includes("should-not-fetch-openapi.json"))).toBe(false);
+      expect(outcome.probe.hasApiCatalog).toBe(true);
+      expect(outcome.probe.hasAgentsJson).toBe(true);
+      expect(outcome.audit.agentReadiness?.status).toBe("pass");
+      expect(outcome.audit.agentReadiness?.score).toBe(100);
+    });
+
+    it("rejects SPA HTML soft-404 on /.well-known/api-catalog and /.well-known/agents.json and flags truncated bodies", async () => {
+      const spaFallback = `<!doctype html><html><head><title>SPA</title></head><body><div id="root"></div></body></html>`;
+      const mockSpaFetch: typeof fetch = async () =>
+        new Response(spaFallback, { status: 200, headers: { "content-type": "text/html" } });
+
+      const spaOutcome = await probeAndAuditLiveUrl("https://spa-wellknown.example.com/", {
+        fetchImpl: mockSpaFetch,
+      });
+      expect(spaOutcome.probe.hasApiCatalog).toBe(false);
+      expect(spaOutcome.probe.hasAgentsJson).toBe(false);
+      expect(spaOutcome.audit.agentReadiness?.apiCatalog.state).toBe("absent");
+      expect(spaOutcome.audit.agentReadiness?.agentsJson.state).toBe("absent");
+
+      const oversizedCatalog = JSON.stringify({
+        linkset: [{ anchor: "https://big.example.com/v1", note: "x".repeat(140_000) }],
+      });
+      const mockBigFetch: typeof fetch = async (input) => {
+        const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (urlStr.endsWith("/.well-known/api-catalog")) {
+          return new Response(oversizedCatalog, {
+            status: 200,
+            headers: { "content-type": "application/linkset+json" },
+          });
+        }
+        return new Response("<html><body>ok</body></html>", { status: 200 });
+      };
+
+      const bigOutcome = await probeAndAuditLiveUrl("https://big.example.com/", {
+        fetchImpl: mockBigFetch,
+      });
+      expect(bigOutcome.probe.hasApiCatalog).toBe(false);
+      expect(bigOutcome.audit.agentReadiness?.apiCatalog.state).toBe("invalid");
+    });
   });
 });

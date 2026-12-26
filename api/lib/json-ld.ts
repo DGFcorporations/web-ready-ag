@@ -29,9 +29,133 @@ export const PRIMARY_AUTHORITY_CITATIONS = [
   "https://www.wikidata.org/entity/Q180711",
 ];
 
-export function resolveCityWikidataUri(cityOrSlug: string): string {
+/** Canonical Wikidata Q-IDs for all 50 US States + District of Columbia. */
+export const US_STATE_WIKIDATA: Record<string, string> = {
+  AL: "https://www.wikidata.org/entity/Q173",
+  AK: "https://www.wikidata.org/entity/Q797",
+  AZ: "https://www.wikidata.org/entity/Q816",
+  AR: "https://www.wikidata.org/entity/Q1612",
+  CA: "https://www.wikidata.org/entity/Q99",
+  CO: "https://www.wikidata.org/entity/Q1261",
+  CT: "https://www.wikidata.org/entity/Q779",
+  DE: "https://www.wikidata.org/entity/Q1393",
+  DC: "https://www.wikidata.org/entity/Q61",
+  FL: "https://www.wikidata.org/entity/Q812",
+  GA: "https://www.wikidata.org/entity/Q1428",
+  HI: "https://www.wikidata.org/entity/Q782",
+  ID: "https://www.wikidata.org/entity/Q1221",
+  IL: "https://www.wikidata.org/entity/Q1204",
+  IN: "https://www.wikidata.org/entity/Q1415",
+  IA: "https://www.wikidata.org/entity/Q1546",
+  KS: "https://www.wikidata.org/entity/Q1558",
+  KY: "https://www.wikidata.org/entity/Q1603",
+  LA: "https://www.wikidata.org/entity/Q1588",
+  ME: "https://www.wikidata.org/entity/Q724",
+  MD: "https://www.wikidata.org/entity/Q1391",
+  MA: "https://www.wikidata.org/entity/Q771",
+  MI: "https://www.wikidata.org/entity/Q1166",
+  MN: "https://www.wikidata.org/entity/Q1527",
+  MS: "https://www.wikidata.org/entity/Q1494",
+  MO: "https://www.wikidata.org/entity/Q1581",
+  MT: "https://www.wikidata.org/entity/Q1212",
+  NE: "https://www.wikidata.org/entity/Q1553",
+  NV: "https://www.wikidata.org/entity/Q1227",
+  NH: "https://www.wikidata.org/entity/Q759",
+  NJ: "https://www.wikidata.org/entity/Q1408",
+  NM: "https://www.wikidata.org/entity/Q1522",
+  NY: "https://www.wikidata.org/entity/Q1384",
+  NC: "https://www.wikidata.org/entity/Q1454",
+  ND: "https://www.wikidata.org/entity/Q1207",
+  OH: "https://www.wikidata.org/entity/Q1397",
+  OK: "https://www.wikidata.org/entity/Q1649",
+  OR: "https://www.wikidata.org/entity/Q824",
+  PA: "https://www.wikidata.org/entity/Q1400",
+  RI: "https://www.wikidata.org/entity/Q1387",
+  SC: "https://www.wikidata.org/entity/Q1456",
+  SD: "https://www.wikidata.org/entity/Q1211",
+  TN: "https://www.wikidata.org/entity/Q1509",
+  TX: "https://www.wikidata.org/entity/Q1439",
+  UT: "https://www.wikidata.org/entity/Q829",
+  VT: "https://www.wikidata.org/entity/Q16551",
+  VA: "https://www.wikidata.org/entity/Q1370",
+  WA: "https://www.wikidata.org/entity/Q1223",
+  WV: "https://www.wikidata.org/entity/Q1371",
+  WI: "https://www.wikidata.org/entity/Q1537",
+  WY: "https://www.wikidata.org/entity/Q1214",
+};
+
+/** Verified Wikidata Q-IDs for major US cities & metros (expanding beyond the original 8 FL cities). */
+export const US_METRO_WIKIDATA: Record<string, string> = {
+  miami: "https://www.wikidata.org/entity/Q8652",
+  tampa: "https://www.wikidata.org/entity/Q49255",
+  orlando: "https://www.wikidata.org/entity/Q49233",
+  jacksonville: "https://www.wikidata.org/entity/Q49191",
+  "fort-lauderdale": "https://www.wikidata.org/entity/Q487989",
+  "st-petersburg": "https://www.wikidata.org/entity/Q49229",
+  naples: "https://www.wikidata.org/entity/Q124197",
+  sarasota: "https://www.wikidata.org/entity/Q49260",
+  "boca-raton": "https://www.wikidata.org/entity/Q487974",
+  "palm-beach": "https://www.wikidata.org/entity/Q486927",
+  "west-palm-beach": "https://www.wikidata.org/entity/Q486472",
+  austin: "https://www.wikidata.org/entity/Q16559",
+  dallas: "https://www.wikidata.org/entity/Q16557",
+  houston: "https://www.wikidata.org/entity/Q16555",
+  "san-antonio": "https://www.wikidata.org/entity/Q975",
+  "new-york": "https://www.wikidata.org/entity/Q60",
+  "los-angeles": "https://www.wikidata.org/entity/Q65",
+  "beverly-hills": "https://www.wikidata.org/entity/Q127856",
+  "san-francisco": "https://www.wikidata.org/entity/Q62",
+  "san-diego": "https://www.wikidata.org/entity/Q16552",
+  "san-jose": "https://www.wikidata.org/entity/Q16553",
+  chicago: "https://www.wikidata.org/entity/Q1297",
+  phoenix: "https://www.wikidata.org/entity/Q16556",
+  scottsdale: "https://www.wikidata.org/entity/Q49221",
+  philadelphia: "https://www.wikidata.org/entity/Q1345",
+  seattle: "https://www.wikidata.org/entity/Q5083",
+  denver: "https://www.wikidata.org/entity/Q16554",
+  boston: "https://www.wikidata.org/entity/Q100",
+  atlanta: "https://www.wikidata.org/entity/Q23556",
+  nashville: "https://www.wikidata.org/entity/Q23197",
+  charlotte: "https://www.wikidata.org/entity/Q16565",
+  "las-vegas": "https://www.wikidata.org/entity/Q23768",
+  portland: "https://www.wikidata.org/entity/Q6106",
+  detroit: "https://www.wikidata.org/entity/Q12439",
+  minneapolis: "https://www.wikidata.org/entity/Q36091",
+  washington: "https://www.wikidata.org/entity/Q61",
+  baltimore: "https://www.wikidata.org/entity/Q5092",
+  "salt-lake-city": "https://www.wikidata.org/entity/Q23337",
+  "kansas-city": "https://www.wikidata.org/entity/Q41819",
+  columbus: "https://www.wikidata.org/entity/Q16567",
+  indianapolis: "https://www.wikidata.org/entity/Q6346",
+  raleigh: "https://www.wikidata.org/entity/Q41087",
+};
+
+/**
+ * Strictly verified geographic Wikidata resolver. Returns `null` when a city or
+ * state is not in the verified dictionary — never fabricates or defaults to Florida Q812.
+ */
+export function resolveVerifiedGeoWikidata(
+  city?: string | null,
+  state?: string | null,
+): { cityUri: string | null; stateUri: string | null } {
+  const cityKey = (city || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const stateKey = (state || "").trim().toUpperCase();
+
+  const cityUri = cityKey ? US_METRO_WIKIDATA[cityKey] ?? null : null;
+  const stateUri = stateKey ? US_STATE_WIKIDATA[stateKey] ?? null : null;
+  return { cityUri, stateUri };
+}
+
+export function resolveCityWikidataUri(cityOrSlug: string, stateCode?: string): string | null {
+  const verified = resolveVerifiedGeoWikidata(cityOrSlug, stateCode);
+  if (verified.cityUri) return verified.cityUri;
+  if (verified.stateUri) return verified.stateUri;
   const key = cityOrSlug.toLowerCase().trim().replace(/\s+/g, "-");
-  return WIKIDATA_ENTITIES[key] || WIKIDATA_ENTITIES.florida;
+  return WIKIDATA_ENTITIES[key] || null;
 }
 
 export function buildOrganizationJsonLd() {
@@ -86,7 +210,7 @@ export function buildLocalBusinessJsonLd(geoPage: {
   metaTitle?: string | null;
   metaDescription?: string | null;
 }) {
-  const cityWikidata = resolveCityWikidataUri(geoPage.slug || geoPage.city);
+  const cityWikidata = resolveCityWikidataUri(geoPage.slug || geoPage.city, geoPage.state);
   const definitionHeadline =
     geoPage.metaDescription ||
     `WEB-READY/AG provides Agent-Grade SEO, Answer Engine Optimization (AEO), and AI automation for service businesses in ${geoPage.city}, ${geoPage.state}.`;
@@ -99,7 +223,7 @@ export function buildLocalBusinessJsonLd(geoPage: {
     headline: definitionHeadline,
     description: definitionHeadline,
     url: `${BASE_URL}/locations/${geoPage.slug}`,
-    sameAs: cityWikidata,
+    ...(cityWikidata ? { sameAs: cityWikidata } : {}),
     mainEntityOfPage: {
       "@type": "WebPage",
       "@id": `${BASE_URL}/locations/${geoPage.slug}`,
@@ -113,7 +237,7 @@ export function buildLocalBusinessJsonLd(geoPage: {
     areaServed: {
       "@type": "City",
       name: geoPage.city,
-      sameAs: cityWikidata,
+      ...(cityWikidata ? { sameAs: cityWikidata } : {}),
     },
   };
 }

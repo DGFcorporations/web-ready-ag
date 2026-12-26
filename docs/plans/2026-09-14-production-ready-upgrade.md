@@ -2104,3 +2104,13 @@ All 12 gaps from the audit are covered.
 - `resolveRouteMeta(pathname: string): Promise<PageMeta | null>` — same signature in test, implementation, and the `vite.ts` call site.
 
 No type mismatches found.
+
+## Deterministic ML & Cost
+
+- Baseline: unmeasured — crawl/API cost per audit, build/test gates, and reviewer minutes.
+- ML seam: deterministic SSR meta injection, route lookup, URL validation, and structured-data rules first; candidate pinned local model for content/relevance classification in shadow with human labels; no model active.
+- Determinism: fixed route/data tables, deterministic meta generation, and sorted payload order; any model needs pinned version, seed, tie-break, and cache key.
+- Data & eval: human-confirmed relevance labels only; frozen split; shadow; 95% Wilson interval + n; none yet.
+- Cost target & measurement: measure tokens/USD and reviewer minutes per audited site before/after; abort on quality/security regression.
+- Fallback: deterministic generator and SSRF guards stay authoritative; model output is a draft; no auto-publish.
+- Status: off (no ML active in this plan).

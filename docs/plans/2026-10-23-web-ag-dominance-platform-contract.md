@@ -72,3 +72,13 @@ repos/web-ready-ag/
    - Build the interactive 7-Layer Single-Layer Pipeline & 4-Engine Scorecard (Google, Perplexity, OpenAI, Brave/Claude) with one-click artifact generation on `Home.tsx` and `Dashboard.tsx`.
 4. **Slice D — Full 4-Gate Verification:**
    - Run `npm test`, `npm run check`, `npm run build`, and `npm run lint` to 100% green exit 0.
+
+## Deterministic ML & Cost
+
+- Baseline: unmeasured — retrieval/API cost per audit and reviewer minutes; no model cost recorded.
+- ML seam: deterministic URL guards, artifact generation, and scoring rules first; candidate pinned local classifier/ranker for engine relevance in shadow with human labels; no model active.
+- Determinism: fixed URL/artifact rules, canonical input hash, deterministic artifact ordering; any model needs pinned hash, features/seed/tie-break, and cache key.
+- Data & eval: human-confirmed relevance labels only; frozen split; shadow; 95% Wilson interval + n; none yet.
+- Cost target & measurement: measure API tokens/USD and reviewer minutes per audit; abort on quality/security regression.
+- Fallback: deterministic generators and SSRF guards stay; model only proposes; publish remains human/owner-gated.
+- Status: off (no ML active in this plan).

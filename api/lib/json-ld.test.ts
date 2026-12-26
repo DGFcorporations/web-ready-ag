@@ -127,4 +127,20 @@ describe("JSON-LD generators (Titan-Upgraded)", () => {
     expect(graph["@graph"][0]["@context"]).toBeUndefined();
     expect(graph["@graph"][0]["@type"]).toBe("Organization");
   });
+
+  it("resolveVerifiedGeoWikidata resolves non-Florida US cities and states accurately and returns null when unknown (never false Q812)", async () => {
+    const mod = await import("./json-ld");
+    expect(mod.resolveVerifiedGeoWikidata("Austin", "TX")).toEqual({
+      cityUri: "https://www.wikidata.org/entity/Q16559",
+      stateUri: "https://www.wikidata.org/entity/Q1439",
+    });
+    expect(mod.resolveVerifiedGeoWikidata("Smallville", "TX")).toEqual({
+      cityUri: null,
+      stateUri: "https://www.wikidata.org/entity/Q1439",
+    });
+    expect(mod.resolveVerifiedGeoWikidata("Atlantis", "ZZ")).toEqual({
+      cityUri: null,
+      stateUri: null,
+    });
+  });
 });

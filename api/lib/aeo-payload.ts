@@ -97,7 +97,7 @@ export async function buildAeoPayload(pathname: string): Promise<object | null> 
         serviceAreas: geoPages.map((g) => ({
           city: g.city,
           state: g.state,
-          wikidataEntity: resolveCityWikidataUri(g.slug || g.city),
+          wikidataEntity: resolveCityWikidataUri(g.slug || g.city, g.state),
           url: `${BASE_URL}/locations/${g.slug}`,
         })),
       };
@@ -115,7 +115,7 @@ export async function buildAeoPayload(pathname: string): Promise<object | null> 
         where: (g, { eq, and }) => and(eq(g.slug, locMatch[1]), eq(g.isActive, true)),
       });
       if (!page) return null;
-      const cityWikidata = resolveCityWikidataUri(page.slug || page.city);
+      const cityWikidata = resolveCityWikidataUri(page.slug || page.city, page.state);
       return {
         type: "local_business",
         url: `${BASE_URL}/locations/${page.slug}`,

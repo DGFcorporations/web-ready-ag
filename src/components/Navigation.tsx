@@ -16,6 +16,7 @@ export default function Navigation() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- close the mobile menu on route change
     setMobileOpen(false);
   }, [location.pathname]);
 

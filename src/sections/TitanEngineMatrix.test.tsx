@@ -123,4 +123,19 @@ describe("TitanEngineMatrix 7-Layer & 4-Engine Workbench UI", () => {
       screen.getByText("https://directaudit.example.com"),
     ).toBeDefined();
   });
+
+  it("opens the separate Classic 74-Check SEO Audit tab", () => {
+    renderWorkbench();
+
+    const classicTab = screen.getByRole("button", {
+      name: /Classic 74-Check Audit/i,
+    });
+    fireEvent.click(classicTab);
+
+    expect(screen.getByText(/Classic 74-Check SEO Audit/i)).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: /Run Classic 74-Check Audit/i }),
+    ).toBeDefined();
+    expect(screen.getByText(/Separate from the Titan score/i)).toBeDefined();
+  });
 });

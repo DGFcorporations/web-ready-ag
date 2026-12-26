@@ -18,16 +18,37 @@ import {
   SEARCH_RETRIEVAL_BOTS,
   TRAINING_CRAWLER_BOTS,
   analyzeCrawlLogs,
+  analyzeBigQueryWarehouse,
+  buildRequiredFindings,
+  buildUnifiedCheckpointGraph,
   classifyAiReferralSource,
   corroborateCrossSourceEntities,
+  enrichSiteForAgents,
   evaluateEnterprise4Layers,
   evaluateGeoPromptBenchmark,
+  extractCleanMarkdown,
+  runEnterpriseParitySuite,
+  serializeCheckpointsCsv,
+  serializeCheckpointsMarkdown,
+  serializeRequiredFindingsJson,
+  serializeRequiredFindingsMarkdown,
+  toPublicMlDecisionRecord,
   type ExternalEntitySourceType,
   type GeoPromptRunInput,
   type LlmEngineId,
   type PromptStage,
 } from "../lib/enterprise";
-import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, probeAndAuditLiveUrl, validatePublicAuditUrl } from "../lib/url-guard";
+import {
+  MAX_HTML_BYTES,
+  MAX_ROBOTS_BYTES,
+  probeAndAuditLiveUrl,
+  safeFetchText,
+  validatePublicAuditUrl,
+} from "../lib/url-guard";
+import { crawlMultipleSites, crawlSite } from "../lib/site-crawler";
+import { auditHtmlOffline } from "../lib/seo-audit";
+import { auditHtmlAgainstTitanStandard } from "../lib/titan-engine";
+import { defaultLiveAuditGuard, extractClientKey } from "../lib/rate-limit";
 
 const MAX_URL_LENGTH = 2048;
 
@@ -463,5 +484,518 @@ export const enterpriseRouter = createRouter({
         botProbes,
         verificationJobs: jobs,
       };
+    }),
+
+  crawlSite: adminQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        maxPages: z.number().int().positive().optional(),
+        maxDepth: z.number().int().min(0).optional(),
+        concurrency: z.number().int().positive().optional(),
+        timeoutBudgetMs: z.number().int().positive().optional(),
+        crawlDelayMs: z.number().int().min(0).optional(),
+        respectRobotsTxt: z.boolean().optional(),
+        maxChildSitemaps: z.number().int().min(0).optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      return crawlSite(input.url, {
+        maxPages: input.maxPages,
+        maxDepth: input.maxDepth,
+        concurrency: input.concurrency,
+        timeoutBudgetMs: input.timeoutBudgetMs,
+        crawlDelayMs: input.crawlDelayMs,
+        respectRobotsTxt: input.respectRobotsTxt,
+        maxChildSitemaps: input.maxChildSitemaps,
+      });
+    }),
+
+  crawlSites: adminQuery
+    .input(
+      z.object({
+        urls: z.array(z.string().min(1).max(MAX_URL_LENGTH)).min(1),
+        maxPages: z.number().int().positive().optional(),
+        maxDepth: z.number().int().min(0).optional(),
+        concurrency: z.number().int().positive().optional(),
+        timeoutBudgetMs: z.number().int().positive().optional(),
+        crawlDelayMs: z.number().int().min(0).optional(),
+        respectRobotsTxt: z.boolean().optional(),
+        maxChildSitemaps: z.number().int().min(0).optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      for (const rawUrl of input.urls) {
+        const validation = validatePublicAuditUrl(rawUrl);
+        if (!validation.ok) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: validation.reason || `Blocked URL: ${rawUrl}`,
+          });
+        }
+      }
+      return crawlMultipleSites(input.urls, {
+        maxPages: input.maxPages,
+        maxDepth: input.maxDepth,
+        concurrency: input.concurrency,
+        timeoutBudgetMs: input.timeoutBudgetMs,
+        crawlDelayMs: input.crawlDelayMs,
+        respectRobotsTxt: input.respectRobotsTxt,
+        maxChildSitemaps: input.maxChildSitemaps,
+      });
+    }),
+
+  runEnterpriseParityAudit: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        html: z.string().max(MAX_HTML_BYTES),
+        robotsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        sitemapXml: z.string().max(MAX_ROBOTS_BYTES * 2).optional(),
+        llmsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        llmsFullTxt: z.string().max(MAX_HTML_BYTES).optional(),
+        llmsChunksJsonl: z.string().max(MAX_HTML_BYTES).optional(),
+        // Owner 2A shadow lock: public procedures cannot activate "live" ML mode.
+        mlMode: z.enum(["off", "shadow"]).default("shadow"),
+      }),
+    )
+    .mutation(({ input }) => {
+      const report = runEnterpriseParitySuite(input);
+      return {
+        ...report,
+        mlDecision: toPublicMlDecisionRecord(report.mlDecision),
+      };
+    }),
+
+  analyzeBigQueryWarehouse: publicQuery
+    .input(
+      z.object({
+        domain: z.string().min(1).max(255),
+        gscRows: z
+          .array(
+            z.object({
+              dataDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+              url: z.string().min(1).max(MAX_URL_LENGTH),
+              query: z.string().min(1).max(500),
+              clicks: z.number().int().min(0),
+              impressions: z.number().int().min(0),
+              avgPosition: z.number().min(1).max(500),
+              device: z.string().max(32).optional(),
+              searchAppearance: z.string().max(120).optional(),
+              country: z.string().max(12).optional(),
+            }),
+          )
+          .max(5000)
+          .optional(),
+        cruxMetrics: z
+          .object({
+            lcpP75Ms: z.number().min(0).max(60_000),
+            inpP75Ms: z.number().min(0).max(30_000),
+            clsP75: z.number().min(0).max(10),
+            ttfbP75Ms: z.number().min(0).max(60_000).optional(),
+            formFactor: z.enum(["phone", "desktop", "tablet"]).optional(),
+          })
+          .optional(),
+        aiReferrals: z
+          .array(
+            z.object({
+              sourceHost: z.string().min(1).max(120),
+              landingPath: z.string().min(1).max(500),
+              sessions: z.number().int().min(0),
+              conversions: z.number().int().min(0),
+              revenue: z.number().min(0).optional(),
+            }),
+          )
+          .max(1000)
+          .optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      return analyzeBigQueryWarehouse(input);
+    }),
+
+  enrichSiteForAgents: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        html: z.string().max(MAX_HTML_BYTES),
+        robotsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        sitemapXml: z.string().max(MAX_ROBOTS_BYTES * 2).optional(),
+        llmsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        llmsFullTxt: z.string().max(MAX_HTML_BYTES).optional(),
+        headers: z.record(z.string().max(128), z.string().max(4096)).optional(),
+        ttfbMs: z.number().min(0).max(60_000).optional(),
+        mobileHtml: z.string().max(MAX_HTML_BYTES).optional(),
+        mobileTtfbMs: z.number().min(0).max(60_000).optional(),
+        brandNameOverride: z.string().max(255).optional(),
+        targetLocalContextTokens: z
+          .union([z.literal(4096), z.literal(8192), z.literal(32768)])
+          .optional(),
+        // Owner 2A shadow lock: public procedures cannot activate "live" ML mode.
+        mlMode: z.enum(["off", "shadow"]).default("shadow"),
+      }),
+    )
+    .mutation(({ input }) => {
+      const classicReport = auditHtmlOffline({
+        url: input.url,
+        html: input.html,
+        headers: input.headers,
+        robotsTxt: input.robotsTxt,
+        hasLlmsTxt: Boolean(input.llmsTxt),
+        ttfbMs: input.ttfbMs,
+      });
+      const firstPass = enrichSiteForAgents({
+        ...input,
+        classicReport,
+      });
+      const classicReportAfter = auditHtmlOffline({
+        url: firstPass.extractedFacts.canonicalUrl,
+        html: firstPass.artifacts.enrichedHtmlPreview,
+        robotsTxt: firstPass.artifacts.robotsTxt,
+        hasLlmsTxt: true,
+        ttfbMs: input.ttfbMs,
+      });
+      const bundle = enrichSiteForAgents({
+        ...input,
+        classicReport,
+        classicReportAfter,
+      });
+      return {
+        ...bundle,
+        parityBefore: {
+          ...bundle.parityBefore,
+          mlDecision: toPublicMlDecisionRecord(bundle.parityBefore.mlDecision),
+        },
+        parityAfterPreview: {
+          ...bundle.parityAfterPreview,
+          mlDecision: toPublicMlDecisionRecord(bundle.parityAfterPreview.mlDecision),
+        },
+      };
+    }),
+
+  enrichLiveUrlForAgents: adminQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        brandNameOverride: z.string().max(255).optional(),
+        targetLocalContextTokens: z
+          .union([z.literal(4096), z.literal(8192), z.literal(32768)])
+          .optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok || !validation.origin || !validation.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      const slot = defaultLiveAuditGuard.acquire(extractClientKey(ctx.req));
+      if (!slot.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: slot.reason || "Too many live enrichment requests.",
+        });
+      }
+      try {
+      const origin = validation.origin;
+      const mobileUserAgent =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 WebReadyAG-MobileAudit/1.0";
+      const [pageRes, mobilePageRes, robotsRes, sitemapRes, llmsRes, llmsFullRes, chunksRes, apiCatRes, agentCardRes] =
+        await Promise.all([
+          safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES }),
+          safeFetchText(validation.url.toString(), {
+            maxBytes: MAX_HTML_BYTES,
+            userAgent: mobileUserAgent,
+          }),
+          safeFetchText(`${origin}/robots.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
+          safeFetchText(`${origin}/sitemap.xml`, { maxBytes: MAX_ROBOTS_BYTES * 2 }),
+          safeFetchText(`${origin}/llms.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
+          safeFetchText(`${origin}/llms-full.txt`, { maxBytes: MAX_HTML_BYTES }),
+          safeFetchText(`${origin}/llms-chunks.jsonl`, { maxBytes: MAX_HTML_BYTES }),
+          safeFetchText(`${origin}/.well-known/api-catalog`, { maxBytes: MAX_ROBOTS_BYTES }),
+          safeFetchText(`${origin}/.well-known/agent.json`, { maxBytes: MAX_ROBOTS_BYTES }),
+        ]);
+
+      const finalUrl = pageRes.finalUrl || validation.url.toString();
+      const robotsTxt = robotsRes.ok ? robotsRes.text : undefined;
+      const classicReport = auditHtmlOffline({
+        url: finalUrl,
+        html: pageRes.text,
+        headers: pageRes.headers,
+        robotsTxt,
+        hasLlmsTxt: llmsRes.ok,
+        ttfbMs: pageRes.status === null ? undefined : pageRes.ttfbMs,
+      });
+      const enrichmentInput = {
+        url: finalUrl,
+        html: pageRes.text,
+        status: pageRes.status ?? 200,
+        headers: pageRes.headers,
+        ttfbMs: pageRes.status === null ? undefined : pageRes.ttfbMs,
+        mobileHtml: mobilePageRes.ok ? mobilePageRes.text : undefined,
+        mobileTtfbMs: mobilePageRes.status === null ? undefined : mobilePageRes.ttfbMs,
+        robotsTxt,
+        classicReport,
+        sitemapXml: sitemapRes.ok ? sitemapRes.text : undefined,
+        llmsTxt: llmsRes.ok ? llmsRes.text : undefined,
+        llmsFullTxt: llmsFullRes.ok ? llmsFullRes.text : undefined,
+        llmsChunksJsonl: chunksRes.ok ? chunksRes.text : undefined,
+        apiCatalog: {
+          status: apiCatRes.status,
+          contentType: apiCatRes.headers?.["content-type"] ?? null,
+          body: apiCatRes.text,
+          truncated: Boolean(apiCatRes.truncated),
+        },
+        agentCardJson: {
+          status: agentCardRes.status,
+          contentType: agentCardRes.headers?.["content-type"] ?? null,
+          body: agentCardRes.text,
+          truncated: Boolean(agentCardRes.truncated),
+        },
+        brandNameOverride: input.brandNameOverride,
+        targetLocalContextTokens: input.targetLocalContextTokens,
+      };
+      const firstPass = enrichSiteForAgents(enrichmentInput);
+      const classicReportAfter = auditHtmlOffline({
+        url: firstPass.extractedFacts.canonicalUrl,
+        html: firstPass.artifacts.enrichedHtmlPreview,
+        robotsTxt: firstPass.artifacts.robotsTxt,
+        hasLlmsTxt: true,
+        ttfbMs: enrichmentInput.ttfbMs,
+      });
+      return enrichSiteForAgents({
+        ...enrichmentInput,
+        classicReportAfter,
+      });
+      } finally {
+        slot.release();
+      }
+    }),
+
+  extractMarkdown: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        html: z.string().max(MAX_HTML_BYTES),
+        archetype: z.string().max(64).optional(),
+        brandName: z.string().max(255).optional(),
+        maxChunkTokens: z.number().int().min(128).max(1024).optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok || !validation.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      return extractCleanMarkdown({
+        url: validation.url.toString(),
+        html: input.html,
+        archetype: input.archetype,
+        brandName: input.brandName,
+        maxChunkTokens: input.maxChunkTokens,
+      });
+    }),
+
+  extractLiveMarkdown: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        maxChunkTokens: z.number().int().min(128).max(1024).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok || !validation.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      const slot = defaultLiveAuditGuard.acquire(extractClientKey(ctx.req));
+      if (!slot.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: slot.reason || "Too many live markdown extraction requests.",
+        });
+      }
+      try {
+        const pageRes = await safeFetchText(validation.url.toString(), { maxBytes: MAX_HTML_BYTES });
+        if (!pageRes.ok) {
+          throw new TRPCError({
+            code: "BAD_GATEWAY",
+            message: `Failed to fetch target URL (HTTP ${pageRes.status ?? 0}).`,
+          });
+        }
+        return extractCleanMarkdown({
+          url: pageRes.finalUrl || validation.url.toString(),
+          html: pageRes.text,
+          maxChunkTokens: input.maxChunkTokens,
+        });
+      } finally {
+        slot.release();
+      }
+    }),
+
+  runUnifiedCheckpointGraph: publicQuery
+    .input(
+      z.object({
+        url: z.string().min(1).max(MAX_URL_LENGTH),
+        html: z.string().max(MAX_HTML_BYTES),
+        headers: z.record(z.string().max(128), z.string().max(4096)).optional(),
+        robotsTxt: z.string().max(MAX_ROBOTS_BYTES).optional(),
+        sitemapXml: z.string().max(MAX_ROBOTS_BYTES * 2).optional(),
+        hasLlmsTxt: z.boolean().optional(),
+        hasLlmsFullTxt: z.boolean().optional(),
+        ttfbMs: z.number().min(0).max(60_000).optional(),
+        mobileHtml: z.string().max(MAX_HTML_BYTES).optional(),
+        mobileTtfbMs: z.number().min(0).max(60_000).optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      const validation = validatePublicAuditUrl(input.url);
+      if (!validation.ok || !validation.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validation.reason || "Blocked URL.",
+        });
+      }
+      const canonical = validation.url.toString();
+      const classicReport = auditHtmlOffline({
+        url: canonical,
+        html: input.html,
+        headers: input.headers,
+        robotsTxt: input.robotsTxt,
+        hasLlmsTxt: input.hasLlmsTxt,
+        ttfbMs: input.ttfbMs,
+      });
+      const titanReport = auditHtmlAgainstTitanStandard({
+        url: canonical,
+        html: input.html,
+        robotsTxt: input.robotsTxt,
+        sitemapXml: input.sitemapXml,
+        hasLlmsTxt: input.hasLlmsTxt,
+        hasLlmsFullTxt: input.hasLlmsFullTxt,
+        ttfbMs: input.ttfbMs,
+        pageHeaders: input.headers,
+      });
+      const report = buildUnifiedCheckpointGraph({
+        url: canonical,
+        html: input.html,
+        classicReport,
+        titanLayers: titanReport.layers,
+        robotsTxt: input.robotsTxt,
+        sitemapXml: input.sitemapXml,
+        hasLlmsTxt: input.hasLlmsTxt,
+        hasLlmsFullTxt: input.hasLlmsFullTxt,
+        headers: input.headers,
+        ttfbMs: input.ttfbMs,
+        mobileHtml: input.mobileHtml,
+        mobileTtfbMs: input.mobileTtfbMs,
+      });
+      const requiredFindings = buildRequiredFindings(report);
+      return {
+        report,
+        csv: serializeCheckpointsCsv(report),
+        markdownRunbook: serializeCheckpointsMarkdown(report),
+        requiredFindingsJson: serializeRequiredFindingsJson(requiredFindings),
+        requiredFindingsMd: serializeRequiredFindingsMarkdown(requiredFindings),
+      };
+    }),
+
+  recordEntityCorroboration: adminQuery
+    .input(
+      z.object({
+        domain: z.string().min(1).max(255),
+        sourceType: sourceTypeSchema,
+        expectedJson: z.record(z.string(), z.unknown()).optional(),
+        observedJson: z.record(z.string(), z.unknown()).optional(),
+        conflictCount: z.number().int().min(0),
+        conflictsJson: z.array(z.unknown()).max(100).optional(),
+        thirdPartyCitations90d: z.number().int().min(0).default(0),
+        favorableSentimentPct: z.number().min(0).max(100).default(0),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      await db.insert(entityCorroborations).values({
+        domain: input.domain,
+        sourceType: input.sourceType,
+        expectedJson: input.expectedJson ?? null,
+        observedJson: input.observedJson ?? null,
+        conflictCount: input.conflictCount,
+        conflictsJson: input.conflictsJson ?? [],
+        thirdPartyCitations90d: input.thirdPartyCitations90d,
+        favorableSentimentPct: input.favorableSentimentPct.toFixed(2),
+      });
+      return { recorded: true };
+    }),
+
+  recordBotProbes: adminQuery
+    .input(
+      z.object({
+        domain: z.string().min(1).max(255),
+        targetUrl: z.string().min(1).max(500),
+        probes: z
+          .array(
+            z.object({
+              bot: z.string().min(1).max(64),
+              category: z.enum(["search_retrieval", "model_training", "other"]),
+              status: z.number().int().nullable(),
+              wafBlocked: z.boolean(),
+              challengeDetected: z.boolean(),
+              robotsAllowed: z.boolean().default(true),
+              ok: z.boolean(),
+            }),
+          )
+          .min(1)
+          .max(50),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      await db.insert(botAccessProbes).values(
+        input.probes.map((p) => ({
+          domain: input.domain,
+          targetUrl: input.targetUrl,
+          botName: p.bot,
+          botCategory: p.category,
+          httpStatus: p.status,
+          wafBlocked: p.wafBlocked,
+          challengeDetected: p.challengeDetected,
+          robotsAllowed: p.robotsAllowed,
+        })),
+      );
+      return { inserted: input.probes.length };
+    }),
+
+  enqueueSchemaVerificationJob: adminQuery
+    .input(
+      z.object({
+        domain: z.string().min(1).max(255),
+        targetUrl: z.string().min(1).max(500),
+        triggerSource: z.enum(["manual", "sentinel", "ci", "cli"]).default("manual"),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      await db.insert(schemaVerificationJobs).values({
+        domain: input.domain,
+        targetUrl: input.targetUrl,
+        status: "pending",
+        triggerSource: input.triggerSource,
+      });
+      return { queued: true };
     }),
 });

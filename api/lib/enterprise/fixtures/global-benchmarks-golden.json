@@ -1,0 +1,134 @@
+{
+  "measuredAt": "2026-12-25T19:12:09.499Z",
+  "pipeline": "enrichSiteForAgents",
+  "results": [
+    {
+      "id": "clevelandclinic",
+      "finalUrl": "https://my.clevelandclinic.org/",
+      "status": 200,
+      "ttfbMs": 193,
+      "mobileTtfbMs": 308,
+      "overallScore": 77,
+      "grade": "B",
+      "mobileScore": 92,
+      "mobileParityRatio": 0.998,
+      "layerScores": {
+        "1": 82,
+        "2": 74,
+        "3": 89,
+        "4": 72,
+        "5": 66,
+        "6": 67,
+        "7": 76
+      },
+      "engineScores": {
+        "seo": 85,
+        "aeo": 66,
+        "geo": 64,
+        "aio": 75
+      },
+      "counts": {
+        "pass": 115,
+        "warn": 31,
+        "fail": 22,
+        "not_applicable": 22
+      }
+    },
+    {
+      "id": "cloudflare",
+      "finalUrl": "https://www.cloudflare.com/",
+      "status": 200,
+      "ttfbMs": 188,
+      "mobileTtfbMs": 214,
+      "overallScore": 80,
+      "grade": "B+",
+      "mobileScore": 86,
+      "mobileParityRatio": 1,
+      "layerScores": {
+        "1": 89,
+        "2": 69,
+        "3": 93,
+        "4": 65,
+        "5": 69,
+        "6": 63,
+        "7": 84
+      },
+      "engineScores": {
+        "seo": 87,
+        "aeo": 66,
+        "geo": 68,
+        "aio": 84
+      },
+      "counts": {
+        "pass": 123,
+        "warn": 30,
+        "fail": 17,
+        "not_applicable": 21
+      }
+    },
+    {
+      "id": "vercel",
+      "finalUrl": "https://vercel.com/",
+      "status": 200,
+      "ttfbMs": 202,
+      "mobileTtfbMs": 186,
+      "overallScore": 76,
+      "grade": "B",
+      "mobileScore": 82,
+      "mobileParityRatio": 1,
+      "layerScores": {
+        "1": 83,
+        "2": 67,
+        "3": 93,
+        "4": 59,
+        "5": 69,
+        "6": 63,
+        "7": 77
+      },
+      "engineScores": {
+        "seo": 83,
+        "aeo": 67,
+        "geo": 67,
+        "aio": 77
+      },
+      "counts": {
+        "pass": 112,
+        "warn": 35,
+        "fail": 21,
+        "not_applicable": 22
+      }
+    },
+    {
+      "id": "stripe",
+      "finalUrl": "https://stripe.com/",
+      "status": 200,
+      "ttfbMs": 173,
+      "mobileTtfbMs": 202,
+      "overallScore": 78,
+      "grade": "B",
+      "mobileScore": 93,
+      "mobileParityRatio": 1,
+      "layerScores": {
+        "1": 86,
+        "2": 68,
+        "3": 90,
+        "4": 69,
+        "5": 69,
+        "6": 63,
+        "7": 77
+      },
+      "engineScores": {
+        "seo": 84,
+        "aeo": 68,
+        "geo": 70,
+        "aio": 77
+      },
+      "counts": {
+        "pass": 116,
+        "warn": 37,
+        "fail": 17,
+        "not_applicable": 21
+      }
+    }
+  ]
+}

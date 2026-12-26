@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', '_agent-scratch', '_to_delete', '.worktrees']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
@@ -19,5 +19,10 @@ export default defineConfig([
       ecmaVersion: 2020,
       globals: globals.browser,
     },
+  },
+  {
+    // shadcn/ui primitives and the tRPC provider intentionally co-export helpers with components.
+    files: ['src/components/ui/**', 'src/providers/**'],
+    rules: { 'react-refresh/only-export-components': 'off' },
   },
 ])

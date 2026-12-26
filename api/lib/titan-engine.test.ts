@@ -354,4 +354,31 @@ describe("Titan pure-TypeScript guards (indexability, scholarly Q-IDs, byte budg
       expect(Date.now() - t0).toBeLessThan(1500);
     });
   });
+
+  describe("Invariant I-1: Agent-Readiness score isolation", () => {
+    it("omits agentReadiness when no opt-in fields are passed and keeps all existing scores identical when passed", () => {
+      const baseInput = {
+        url: "https://example.com/",
+        html: `<!doctype html><html><head><title>Example</title></head><body><h1>Example</h1><form action="/go"></form></body></html>`,
+        robotsTxt: "User-agent: *\nAllow: /\n",
+        hasLlmsTxt: false,
+      };
+      const withoutAgent = auditHtmlAgainstTitanStandard(baseInput);
+      expect("agentReadiness" in withoutAgent).toBe(false);
+
+      const withAgent = auditHtmlAgainstTitanStandard({
+        ...baseInput,
+        pageHeaders: {},
+        apiCatalog: { status: 404, contentType: "text/plain", body: "", truncated: false },
+        agentsJson: { status: 404, contentType: "text/plain", body: "", truncated: false },
+      });
+
+      expect(withAgent.overallScore).toBe(withoutAgent.overallScore);
+      expect(withAgent.engineScores).toEqual(withoutAgent.engineScores);
+      expect(withAgent.layers).toEqual(withoutAgent.layers);
+      expect(withAgent.enterpriseAudit).toEqual(withoutAgent.enterpriseAudit);
+      expect(withAgent.agentReadiness).toBeDefined();
+      expect(withAgent.agentReadiness?.status).toBe("fail");
+    });
+  });
 });

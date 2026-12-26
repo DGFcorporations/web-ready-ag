@@ -234,6 +234,17 @@ export default function GeneratorTab({
         <pre className="bg-[#0A0A0A] border border-[#222222] p-4 font-mono text-[12px] text-[#E5E5E5] overflow-x-auto max-h-[420px] leading-relaxed">
           <code>{currentArtifact.code}</code>
         </pre>
+
+        {artifactBundle.agentReadinessArtifacts && (
+          <div className="mt-4 pt-4 border-t border-[#2A2A2A] space-y-2">
+            <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#C8A45C]">
+              WebMCP &amp; Agent-Readiness Artifacts (CSP-Safe External Tooling)
+            </div>
+            <pre className="bg-[#0A0A0A] border border-[#222222] p-3 font-mono text-[11px] text-[#D1D5DB] overflow-x-auto max-h-[180px]">
+              <code>{artifactBundle.agentReadinessArtifacts.formAttributeSnippet}</code>
+            </pre>
+          </div>
+        )}
       </div>
     </div>
   );

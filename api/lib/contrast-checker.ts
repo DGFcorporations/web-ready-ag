@@ -161,7 +161,7 @@ export function calculateContrastRatio(fg: RGB, bg: RGB): number {
   return Math.round(ratio * 100) / 100;
 }
 
-// @ts-ignore
+// @ts-expect-error jsdom is aliased to a browser shim in the client bundle
 import { JSDOM } from "jsdom";
 
 /**
@@ -173,6 +173,13 @@ export function auditContrast(html: string): ContrastAuditResult {
   let elementsAudited = 0;
   let themeBleedDetected = false;
 
+  interface DomEl {
+    tagName: string;
+    textContent: string | null;
+    className?: unknown;
+    getAttribute(name: string): string | null;
+    parentElement: DomEl | null;
+  }
   let dom: JSDOM;
   try {
     dom = new JSDOM(html);
@@ -194,7 +201,7 @@ export function auditContrast(html: string): ContrastAuditResult {
   const hasGlobalWhiteBg =
     html.includes("bg-white") || html.includes("#ffffff") || !html.includes("dark");
 
-  for (const el of Array.from(elements) as any[]) {
+  for (const el of Array.from(elements) as unknown as DomEl[]) {
     const tagName = el.tagName.toLowerCase();
     const textContent = (el.textContent || "").trim();
 

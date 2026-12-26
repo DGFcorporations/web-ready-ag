@@ -1,0 +1,60 @@
+# One-command self-host: docker compose up -d --build
+# Open http://localhost:3000 (change the host port with WEBREADY_PORT).
+# The app listens on loopback only by default, and its session secret is generated
+# and kept in the app-data volume. For a shared host, set MYSQL_PASSWORD,
+# MYSQL_ROOT_PASSWORD and SESSION_SECRET in a .env file next to this file.
+
+name: web-ready-ag
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: webready
+      MYSQL_USER: webready
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-webready_local_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-webready_local_root_password}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    build:
+      context: .
+      target: builder
+    command: sh -c "npm run db:push"
+    environment:
+      DATABASE_URL: mysql://webready:${MYSQL_PASSWORD:-webready_local_password}@mysql:3306/webready
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEBREADY_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      DATABASE_URL: mysql://webready:${MYSQL_PASSWORD:-webready_local_password}@mysql:3306/webready
+    volumes:
+      - app-data:/app/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  mysql-data:
+  app-data:

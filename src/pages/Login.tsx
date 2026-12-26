@@ -1,26 +1,25 @@
-import { useEffect } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, Link, useLocation } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
+import { trpc } from "@/providers/trpc";
 import { Loader2, LogIn, Shield, Zap, Clock } from "lucide-react";
 
-function getAuthUrl() {
-  const portalUrl = import.meta.env.VITE_PORTAL_URL;
-  const appId = import.meta.env.VITE_APP_ID;
-  const redirectUri = `${window.location.origin}/api/oauth/callback`;
-  const state = btoa(redirectUri);
-
-  const url = new URL(`${portalUrl}/api/oauth/authorize`);
-  url.searchParams.set("client_id", appId);
-  url.searchParams.set("redirect_uri", redirectUri);
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", "profile");
-  url.searchParams.set("state", state);
-
-  return url.toString();
-}
-
 export default function Login() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, refresh } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const loginMutation = trpc.auth.login.useMutation({
+    onSuccess: async () => {
+      setError(null);
+      await refresh();
+    },
+    onError: (e) => setError(e.message),
+  });
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    loginMutation.mutate({ email, password });
+  };
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -94,25 +93,41 @@ export default function Login() {
             Sign in to manage your automation services.
           </p>
 
-          <a
-            href={getAuthUrl()}
-            className="mt-8 w-full bg-[#C8A45C] text-[#0A0A0A] text-[14px] font-semibold py-4 px-6 flex items-center justify-center gap-2 hover:bg-[#D4BC7E] transition-colors duration-300"
-          >
-            <LogIn size={18} />
-            Sign In with Kimi
-          </a>
-
-          <div className="mt-8 text-center">
-            <p className="text-[#8A8A8A] text-[13px]">
-              Don't have an account?{" "}
-              <a
-                href={getAuthUrl()}
-                className="text-[#C8A45C] hover:underline"
-              >
-                Create one
-              </a>
-            </p>
-          </div>
+          <form onSubmit={onSubmit} className="mt-8 space-y-4">
+            <input
+              type="email"
+              required
+              autoComplete="username"
+              aria-label="Email"
+              placeholder="Email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full bg-[#141414] border border-[#2A2A2A] text-white text-[14px] py-3 px-4 focus:outline-none focus:border-[#C8A45C]"
+            />
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              aria-label="Password"
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full bg-[#141414] border border-[#2A2A2A] text-white text-[14px] py-3 px-4 focus:outline-none focus:border-[#C8A45C]"
+            />
+            {error && (
+              <p role="alert" className="text-red-400 text-[13px]">
+                {error}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={loginMutation.isPending}
+              className="w-full bg-[#C8A45C] text-[#0A0A0A] text-[14px] font-semibold py-4 px-6 flex items-center justify-center gap-2 hover:bg-[#D4BC7E] transition-colors duration-300 disabled:opacity-60"
+            >
+              <LogIn size={18} />
+              {loginMutation.isPending ? "Signing in..." : "Sign In"}
+            </button>
+          </form>
 
           <div className="mt-8 pt-6 border-t border-[#2A2A2A]">
             <div className="flex items-center justify-center gap-6">
