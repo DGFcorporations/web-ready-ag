@@ -1,9 +1,11 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { renderPdfFromHtml, verifyPdfFile } from "../../../scripts/pdf-export";
 
 describe("CLI PDF export honesty", () => {
+  beforeAll(() => mkdir(path.join(process.cwd(), "_agent-scratch"), { recursive: true }));
+
   it("encodes file URLs and verifies %PDF- output for paths containing #, spaces, %, and ?", async () => {
     const root = await mkdtemp(path.join(process.cwd(), "_agent-scratch/pdf-path-regression-"));
     try {
