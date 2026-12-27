@@ -221,14 +221,22 @@ export default function Dashboard() {
                 Manage your automation services and account settings.
               </p>
             </div>
-            {user.role === "admin" && (
+            <div className="flex items-center gap-3">
               <Link
-                to="/admin"
-                className="bg-[#234524] text-white text-[13px] font-semibold px-5 py-2.5 hover:bg-[#143114] transition-colors"
+                to="/portal"
+                className="bg-[#C8A45C] text-[#0A0A0A] text-[13px] font-semibold px-5 py-2.5 hover:bg-[#D4BC7E] transition-colors"
               >
-                Admin Panel
+                Client Visibility Portal
               </Link>
-            )}
+              {user.role === "admin" && (
+                <Link
+                  to="/admin"
+                  className="bg-[#234524] text-white text-[13px] font-semibold px-5 py-2.5 hover:bg-[#143114] transition-colors"
+                >
+                  Admin Panel
+                </Link>
+              )}
+            </div>
           </div>
 
           {/* Quick Stats */}

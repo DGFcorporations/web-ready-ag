@@ -6,10 +6,39 @@ import {
   planFeatures,
   orders,
   orderServices,
+  clientDomains,
+  clientAuditSnapshots,
+  clientRemediationItems,
 } from "./schema";
 
 export const usersRelations = relations(users, ({ many }) => ({
   orders: many(orders),
+  clientDomains: many(clientDomains),
+}));
+
+export const clientDomainsRelations = relations(clientDomains, ({ one, many }) => ({
+  user: one(users, { fields: [clientDomains.userId], references: [users.id] }),
+  snapshots: many(clientAuditSnapshots),
+  remediationItems: many(clientRemediationItems),
+}));
+
+export const clientAuditSnapshotsRelations = relations(clientAuditSnapshots, ({ one, many }) => ({
+  clientDomain: one(clientDomains, {
+    fields: [clientAuditSnapshots.clientDomainId],
+    references: [clientDomains.id],
+  }),
+  remediationItems: many(clientRemediationItems),
+}));
+
+export const clientRemediationItemsRelations = relations(clientRemediationItems, ({ one }) => ({
+  clientDomain: one(clientDomains, {
+    fields: [clientRemediationItems.clientDomainId],
+    references: [clientDomains.id],
+  }),
+  snapshot: one(clientAuditSnapshots, {
+    fields: [clientRemediationItems.snapshotId],
+    references: [clientAuditSnapshots.id],
+  }),
 }));
 
 export const pricingPlansRelations = relations(pricingPlans, ({ many }) => ({

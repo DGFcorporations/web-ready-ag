@@ -318,3 +318,73 @@ export const schemaVerificationJobs = mysqlTable("schema_verification_jobs", {
 });
 
 export type SchemaVerificationJob = typeof schemaVerificationJobs.$inferSelect;
+
+// ─── Client-Facing Visibility Portal Tables ─────────────────────────
+export const clientDomains = mysqlTable("client_domains", {
+  id: serial("id").primaryKey(),
+  userId: bigint("user_id", { mode: "number", unsigned: true }).notNull(),
+  domain: varchar("domain", { length: 255 }).notNull(),
+  displayName: varchar("display_name", { length: 255 }).notNull(),
+  brandAccent: varchar("brand_accent", { length: 32 }).notNull().default("#C8A45C"),
+  shareTokenHash: varchar("share_token_hash", { length: 64 }),
+  shareEnabled: boolean("share_enabled").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at")
+    .defaultNow()
+    .notNull()
+    .$onUpdate(() => new Date()),
+});
+
+export type ClientDomain = typeof clientDomains.$inferSelect;
+export type InsertClientDomain = typeof clientDomains.$inferInsert;
+
+export const clientAuditSnapshots = mysqlTable("client_audit_snapshots", {
+  id: serial("id").primaryKey(),
+  clientDomainId: bigint("client_domain_id", { mode: "number", unsigned: true }).notNull(),
+  userId: bigint("user_id", { mode: "number", unsigned: true }).notNull(),
+  targetUrl: varchar("target_url", { length: 500 }).notNull(),
+  overallScore: int("overall_score").notNull(),
+  grade: varchar("grade", { length: 4 }).notNull(),
+  parityScore: int("parity_score").notNull(),
+  mobileScore: int("mobile_score").notNull(),
+  seoScore: int("seo_score").notNull(),
+  aeoScore: int("aeo_score").notNull(),
+  geoScore: int("geo_score").notNull(),
+  aioScore: int("aio_score").notNull(),
+  passCount: int("pass_count").notNull().default(0),
+  warnCount: int("warn_count").notNull().default(0),
+  failCount: int("fail_count").notNull().default(0),
+  missingCount: int("missing_count").notNull().default(0),
+  graphSha256: varchar("graph_sha256", { length: 64 }).notNull(),
+  reportHtml: text("report_html").notNull(),
+  perSiteSql: text("per_site_sql").notNull(),
+  summaryJson: json("summary_json").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type ClientAuditSnapshot = typeof clientAuditSnapshots.$inferSelect;
+export type InsertClientAuditSnapshot = typeof clientAuditSnapshots.$inferInsert;
+
+export const clientRemediationItems = mysqlTable("client_remediation_items", {
+  id: serial("id").primaryKey(),
+  clientDomainId: bigint("client_domain_id", { mode: "number", unsigned: true }).notNull(),
+  snapshotId: bigint("snapshot_id", { mode: "number", unsigned: true }).notNull(),
+  checkpointId: varchar("checkpoint_id", { length: 120 }).notNull(),
+  layerId: int("layer_id").notNull(),
+  engine: varchar("engine", { length: 16 }).notNull(),
+  priority: varchar("priority", { length: 16 }).notNull().default("medium"),
+  status: mysqlEnum("status", ["open", "in_progress", "verified", "wont_fix"])
+    .notNull()
+    .default("open"),
+  title: varchar("title", { length: 255 }).notNull(),
+  remediation: text("remediation").notNull(),
+  artifactTarget: varchar("artifact_target", { length: 80 }).notNull().default("site"),
+  updatedBy: bigint("updated_by", { mode: "number", unsigned: true }),
+  updatedAt: timestamp("updated_at")
+    .defaultNow()
+    .notNull()
+    .$onUpdate(() => new Date()),
+});
+
+export type ClientRemediationItem = typeof clientRemediationItems.$inferSelect;
+export type InsertClientRemediationItem = typeof clientRemediationItems.$inferInsert;

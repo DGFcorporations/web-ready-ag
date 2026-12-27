@@ -12,6 +12,7 @@ const BlogPost = lazy(() => import("@/pages/BlogPost"));
 const Compare = lazy(() => import("@/pages/Compare"));
 const Checkout = lazy(() => import("@/pages/Checkout"));
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
+const ClientPortal = lazy(() => import("@/pages/ClientPortal"));
 const Admin = lazy(() => import("@/pages/Admin"));
 const Login = lazy(() => import("@/pages/Login"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
@@ -32,6 +33,8 @@ function App() {
           <Route path="/compare/:slug" element={<Compare />} />
           <Route path="/checkout" element={<Checkout />} />
           <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/portal" element={<ClientPortal />} />
+          <Route path="/portal/:token" element={<ClientPortal />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/login" element={<Login />} />
           <Route path="*" element={<NotFound />} />

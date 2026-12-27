@@ -6,9 +6,10 @@ interface SEOProps {
   canonical?: string;
   ogImage?: string;
   jsonLd?: object[];
+  noindex?: boolean;
 }
 
-export default function SEO({ title, description, canonical, ogImage, jsonLd }: SEOProps) {
+export default function SEO({ title, description, canonical, ogImage, jsonLd, noindex }: SEOProps) {
   useEffect(() => {
     document.title = title;
 
@@ -18,6 +19,16 @@ export default function SEO({ title, description, canonical, ogImage, jsonLd }: 
         tag.setAttribute(attribute, value);
       }
     };
+
+    if (noindex) {
+      let robotsTag = document.querySelector('meta[name="robots"]');
+      if (!robotsTag) {
+        robotsTag = document.createElement('meta');
+        robotsTag.setAttribute('name', 'robots');
+        document.head.appendChild(robotsTag);
+      }
+      robotsTag.setAttribute('content', 'noindex, nofollow');
+    }
 
     updateMetaTag('meta[name="description"]', 'content', description);
 
@@ -56,7 +67,7 @@ export default function SEO({ title, description, canonical, ogImage, jsonLd }: 
         document.head.appendChild(script);
       });
     }
-  }, [title, description, canonical, ogImage, jsonLd]);
+  }, [title, description, canonical, ogImage, jsonLd, noindex]);
 
   return null;
 }

@@ -1,6 +1,14 @@
 name = "web-ready-ag"
 compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "dist/public"
 
 [build]
 command = "npm run build"
+
+# Production Client Portal Database Binding (Cloudflare Hyperdrive -> MySQL/PlanetScale):
+# Create via: npx wrangler hyperdrive create web-ready-ag-db --connection-string="$DATABASE_URL"
+# Then uncomment and set the returned ID below before deploying Pages Functions:
+# [[hyperdrive]]
+# binding = "HYPERDRIVE"
+# id = "<your-hyperdrive-config-id>"

@@ -16,6 +16,18 @@ const app = new Hono<{ Bindings: HttpBindings & { ASSETS?: { fetch: (req: Reques
 app.use("*", securityHeaders);
 app.use(bodyLimit({ maxSize: 10 * 1024 * 1024 }));
 
+// Strict privacy & non-indexation lock on private client portal routes and APIs
+app.use("/portal*", async (c, next) => {
+  await next();
+  c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
+  c.header("Cache-Control", "private, no-store");
+});
+app.use("/api/trpc/clientPortal*", async (c, next) => {
+  await next();
+  c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
+  c.header("Cache-Control", "private, no-store");
+});
+
 // Mount Dynamic AEO Routes (sitemap.xml, llms.txt, llms-full.txt, llms-chunks.jsonl, ai.txt, /.well-known/agent.json, /api/titan-audit)
 app.route("/", aeoRouter);
 app.use("/api/trpc/*", async (c) => {

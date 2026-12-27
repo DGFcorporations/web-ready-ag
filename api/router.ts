@@ -11,6 +11,7 @@ import { dashboardRouter } from "./routers/dashboard-router";
 import { titanRouter } from "./routers/titan-router";
 import { enterpriseRouter } from "./routers/enterprise-router";
 import { seoAuditRouter } from "./routers/seo-audit-router";
+import { clientPortalRouter } from "./routers/client-portal-router";
 
 export const appRouter = createRouter({
   ping: publicQuery.query(() => ({ ok: true, ts: Date.now() })),
@@ -26,6 +27,7 @@ export const appRouter = createRouter({
   titan: titanRouter,
   enterprise: enterpriseRouter,
   seoAudit: seoAuditRouter,
+  clientPortal: clientPortalRouter,
 });
 
 export type AppRouter = typeof appRouter;
