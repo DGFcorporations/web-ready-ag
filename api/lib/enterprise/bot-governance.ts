@@ -365,7 +365,11 @@ export function auditBotGovernance(
     .map((p) => p.bot);
 
   const wafBlockedBots = httpProbes
-    .filter((p) => p.wafBlocked || p.challengeDetected || p.status === 403 || p.status === 429)
+    .filter((p) => p.wafBlocked || p.challengeDetected)
+    .map((p) => p.bot);
+
+  const failedProbeBots = httpProbes
+    .filter((p) => !p.ok && !p.wafBlocked && !p.challengeDetected)
     .map((p) => p.bot);
 
   const allRetrievalBotsAllowed =
@@ -429,7 +433,14 @@ export function auditBotGovernance(
   if (wafBlockedBots.length > 0) {
     score -= Math.min(35, wafBlockedBots.length * 15);
     findings.push(
-      `HTTP 403/429 or WAF challenge blocked AI bot probes: ${wafBlockedBots.join(", ")}`,
+      `HTTP 403/429/503 or WAF challenge blocked AI bot probes: ${wafBlockedBots.join(", ")}`,
+    );
+  }
+
+  if (failedProbeBots.length > 0) {
+    score -= Math.min(20, failedProbeBots.length * 5);
+    findings.push(
+      `AI bot probes failed to fetch the target (network error or non-2xx): ${failedProbeBots.join(", ")}`,
     );
   }
 
@@ -441,7 +452,8 @@ export function auditBotGovernance(
     conflictingBots.length === 0 &&
     sectionsSeparated &&
     hasQueryParameterFence &&
-    wafBlockedBots.length === 0;
+    wafBlockedBots.length === 0 &&
+    failedProbeBots.length === 0;
 
   return {
     score,

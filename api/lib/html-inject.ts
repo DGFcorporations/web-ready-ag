@@ -243,7 +243,6 @@ interface StaticRouteConfig {
   title: string;
   description: string;
   wikidataUri: string;
-  faq?: FanOutQuestion[];
 }
 
 const STATIC_ROUTE_FAQ: Record<string, FanOutQuestion[]> = {
@@ -270,7 +269,7 @@ const STATIC_ROUTE_FAQ: Record<string, FanOutQuestion[]> = {
       pillar: "Machine Artifacts",
       question: "What machine-readable files does WebReady-AG publish?",
       answer:
-        "The platform publishes llms.txt, llms-full.txt, llms-chunks.jsonl, ai.txt, a segmented sitemap index, an agent discovery card, an API catalog, and a connected JSON-LD entity graph. The files let crawlers, AI agents, and local language models read verified facts without executing JavaScript.",
+        "The platform publishes llms.txt, llms-full.txt, llms-chunks.jsonl, ai.txt, a segmented sitemap index, an agent discovery card, and a connected JSON-LD entity graph. The files let crawlers, AI agents, and local language models read verified facts without executing JavaScript.",
     },
     {
       pillar: "Cost & Evidence",
@@ -374,7 +373,7 @@ const STATIC_ROUTE_FAQ: Record<string, FanOutQuestion[]> = {
       pillar: "GEO",
       question: "What is generative engine optimization?",
       answer:
-        "Generative engine optimization measures whether AI answer engines mention a brand and cite its pages. The audit tracks buyer prompts across multiple engines, separates favorable from unfavorable mentions, and checks whether the page provides enough evidence for a model to quote. Unmeasured prompts stay marked not applicable.",
+        "Generative engine optimization measures whether AI answer engines mention a brand and cite its pages. The audit scores buyer-prompt runs from multiple engines when supplied, separates favorable from unfavorable mentions, and checks whether the page provides enough evidence for a model to quote. Unmeasured prompts stay marked not applicable.",
     },
     {
       pillar: "AIO",

@@ -47,6 +47,27 @@ describe("53-Check Enterprise Parity Suite — BigQuery, Semrush, Ahrefs, Vercel
     expect(check?.summary).toContain("OAI-SearchBot");
   });
 
+  it("fails live AI bot governance when a probe cannot fetch the target", () => {
+    const report = runEnterpriseParitySuite({
+      url: "https://example.com/",
+      html: "<!doctype html><html lang='en'><head><title>Example</title></head><body><main><h1>Example</h1><p>Content.</p></main></body></html>",
+      robotsTxt: buildEnterpriseRobotsTxt("https://example.com"),
+      botProbes: [
+        {
+          bot: "PerplexityBot",
+          category: "search_retrieval",
+          status: null,
+          wafBlocked: false,
+          challengeDetected: false,
+          ok: false,
+        },
+      ],
+    });
+    const check = report.checks.find((c) => c.id === "agent-content-signal-policy");
+    expect(check?.status).toBe("fail");
+    expect(check?.summary).toContain("PerplexityBot");
+  });
+
   it("computes deterministic Internal PageRank power iteration and detects equity sinks and non-indexable inlinks", () => {
     const pr = computeInternalPageRank([
       { path: "/", outLinks: ["/services", "/dead-end", "/noindex-page"] },

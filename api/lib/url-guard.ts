@@ -770,19 +770,19 @@ export async function probeAiBotAccess(
         maxBytes: 16_384,
       });
       const classified = classifyBotUserAgent(item.ua);
-      const wafBlocked = res.status === 403 || res.status === 429 || res.status === 503;
-      // Only match real challenge-page markers. A bare "captcha" substring also appears in
+      // Only match real challenge pages. A bare "captcha" substring also appears in
       // feature flags and normal application markup (for example, GitHub's "octocaptcha").
       const challengeTitleDetected =
-        /<title\b[^>]*>\s*(?:just a moment|attention required|access denied|403 forbidden|security check|captcha|checking your browser)/i.test(
+        /<title\b[^>]*>\s*(?:just a moment|attention required|access denied|403 forbidden|security check|captcha|checking your browser|please stand by)(?:\s*[.\-–|]\s*[^<]{0,30})?\s*<\/title>/i.test(
           res.text,
         );
       const challengeMarkerDetected =
-        /cf-browser-verification|cf-chl-|challenge-platform|cdn-cgi\/challenge|verify (?:that )?you are human|enable javascript and cookies to continue/i.test(
+        /cf-browser-verification|cf-chl-|cdn-cgi\/challenge-platform|id=["']challenge-(?:form|stage|error-text|body-text)["']|enable javascript and cookies to continue/i.test(
           res.text,
         );
-      const challengeDetected =
-        wafBlocked || challengeTitleDetected || challengeMarkerDetected;
+      const challengeDetected = challengeTitleDetected || challengeMarkerDetected;
+      const wafBlocked =
+        res.status === 403 || res.status === 429 || res.status === 503 || challengeDetected;
       return {
         bot: item.bot,
         category: classified.category,

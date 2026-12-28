@@ -80,6 +80,24 @@ describe("Component 1B Integration: CWV Budgets, Redirect Chains, Bot Probes & A
     );
   });
 
+  it("flags a real challenge page and keeps a plain 403 block distinct from a challenge", async () => {
+    const challengeFetch: typeof fetch = async () =>
+      new Response(
+        '<!doctype html><html><head><title>Just a moment...</title></head><body><div id="challenge-stage"></div></body></html>',
+        { status: 200 },
+      );
+    const challengeProbes = await probeAiBotAccess("https://challenge.example.com/", {
+      fetchImpl: challengeFetch,
+    });
+    expect(challengeProbes.every((p) => p.challengeDetected && p.wafBlocked && !p.ok)).toBe(true);
+
+    const blockFetch: typeof fetch = async () => new Response("Forbidden", { status: 403 });
+    const blockProbes = await probeAiBotAccess("https://blocked.example.com/", {
+      fetchImpl: blockFetch,
+    });
+    expect(blockProbes.every((p) => p.wafBlocked && !p.challengeDetected && !p.ok)).toBe(true);
+  });
+
   it("synthesizes Titan layer artifacts that pass enterpriseAudit with Person E-E-A-T, connected @graph, and separated training+retrieval allow policy", () => {
     const person = buildPersonJsonLd({ name: "Josh Chandler" });
     const faq = buildFaqPageJsonLd(

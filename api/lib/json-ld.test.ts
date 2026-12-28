@@ -7,6 +7,7 @@ import {
   buildBreadcrumbJsonLd,
   buildWebsiteJsonLd,
   buildWebPageJsonLd,
+  buildPersonJsonLd,
   buildUnifiedGraphJsonLd,
   WIKIDATA_ENTITIES,
 } from "./json-ld";
@@ -104,6 +105,15 @@ describe("JSON-LD generators (Titan-Upgraded)", () => {
     expect(result.url).toBe("https://web-ready.ag");
     expect(result.potentialAction["@type"]).toBe("SearchAction");
     expect(result.potentialAction.target).toContain("/blog?search=");
+    expect("sameAs" in result).toBe(false);
+  });
+
+  it("buildPersonJsonLd omits sameAs unless real person profiles are supplied", () => {
+    const result = buildPersonJsonLd();
+    expect(result["@type"]).toBe("Person");
+    expect("sameAs" in result).toBe(false);
+    const withProfiles = buildPersonJsonLd({ sameAs: ["https://example.com/josh"] });
+    expect(withProfiles.sameAs).toEqual(["https://example.com/josh"]);
   });
 
   it("buildWebPageJsonLd embeds Cleveland Clinic definition-in-headline and Wikipedia Wikidata Q-ID", () => {

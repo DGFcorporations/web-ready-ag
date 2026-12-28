@@ -337,7 +337,6 @@ export function buildWebsiteJsonLd() {
     "@id": `${BASE_URL}/#website`,
     url: BASE_URL,
     name: "WEB-READY/AG",
-    sameAs: "https://github.com/DGFcorporations/web-ready-ag",
     publisher: {
       "@type": "Organization",
       "@id": `${BASE_URL}/#organization`,
@@ -416,10 +415,7 @@ export function buildPersonJsonLd(input?: {
       credentialCategory:
         input?.credentialName || "Enterprise 4-Layer Search Architecture & Schema Verification",
     },
-    sameAs: input?.sameAs || [
-      "https://www.linkedin.com/company/web-ready-ag",
-      "https://github.com/DGFcorporations",
-    ],
+    ...(input?.sameAs && input.sameAs.length > 0 ? { sameAs: input.sameAs } : {}),
   };
 }
 

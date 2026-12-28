@@ -1274,9 +1274,14 @@ export function runEnterpriseParitySuite(
   // 26. agent-content-signal-policy
   const botProbes = input.botProbes ?? [];
   const botGov = auditBotGovernance(input.robotsTxt ?? "", botProbes);
-  const wafBlockedBots = botGov.wafBlockedBots;
+  const blockedOrFailedProbeBots = Array.from(
+    new Set([
+      ...botGov.wafBlockedBots,
+      ...botProbes.filter((probe) => !probe.ok).map((probe) => probe.bot),
+    ]),
+  );
   const botPolicyStatus =
-    wafBlockedBots.length > 0
+    blockedOrFailedProbeBots.length > 0
       ? "fail"
       : !input.robotsTxt
         ? "warn"
@@ -1299,7 +1304,7 @@ export function runEnterpriseParitySuite(
       weight: 2.5,
       summary: !input.robotsTxt
         ? "No robots.txt supplied; explicit 22-bot retrieval + training Allow rules and parameter fence unverified."
-        : `Retrieval bots allowed=${botGov.allRetrievalBotsAllowed}, training bots allowed=${botGov.allTrainingBotsAllowed}, param fence=${botGov.hasQueryParameterFence}, Content-Signal=${hasContentSignal}, WAF-blocked bot probes=${wafBlockedBots.length > 0 ? wafBlockedBots.join(", ") : botProbes.length > 0 ? "none" : "not probed"}.`,
+        : `Retrieval bots allowed=${botGov.allRetrievalBotsAllowed}, training bots allowed=${botGov.allTrainingBotsAllowed}, param fence=${botGov.hasQueryParameterFence}, Content-Signal=${hasContentSignal}, blocked or failed bot probes=${blockedOrFailedProbeBots.length > 0 ? blockedOrFailedProbeBots.join(", ") : botProbes.length > 0 ? "none" : "not probed"}.`,
       remediation: "Allow all 11 search retrieval bots and 11 model training bots explicitly in robots.txt, permit their documented user agents at the CDN/WAF, add Content-Signal permissions, and block /*?q=* crawl traps.",
     }),
   );
