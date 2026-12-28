@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { appRouter } from "../router";
 import type { TrpcContext } from "../context";
-import { buildEnterpriseRobotsTxt } from "../lib/enterprise";
+import { buildEnterpriseRobotsTxt, type GeoPromptRunInput, type LlmEngineId } from "../lib/enterprise";
 
 function createPublicCaller() {
   const ctx: TrpcContext = {
@@ -146,6 +146,52 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
           "https://e.example.com/",
           "http://169.254.169.254/latest/meta-data/",
         ],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("scores supplied buyer-prompt runs in unified graph and enrichment endpoints and gates prompt batch import", async () => {
+    const publicCaller = createPublicCaller();
+    const userCaller = createRoleCaller("user");
+    const adminCaller = createRoleCaller("admin");
+    const sampleHtml = "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>";
+    const engines: LlmEngineId[] = ["chatgpt", "google_aio", "google_ai_mode", "perplexity", "claude"];
+    const geoPromptRuns: GeoPromptRunInput[] = engines.map((engine) => ({
+      prompt: "best peptide clinic in austin",
+      stage: "decision",
+      engine,
+      citedBrand: true,
+      competitorCitations: 0,
+      provenance: "owned",
+      sentiment: "favorable",
+    }));
+
+    const unified = await publicCaller.enterprise.runUnifiedCheckpointGraph({
+      url: "https://austinclinic.example.com/",
+      html: sampleHtml,
+      geoPromptRuns,
+    });
+    expect(unified.report.rows.find((r) => r.checkpoint_id === "geo-prompt-01")?.status).toBe("pass");
+    expect(unified.report.rows.find((r) => r.checkpoint_id === "geo-prompt-02")?.status).toBe("fail");
+
+    const enriched = await publicCaller.enterprise.enrichSiteForAgents({
+      url: "https://austinclinic.example.com/",
+      html: sampleHtml,
+      geoPromptRuns,
+    });
+    expect(enriched.unifiedGraphBefore.rows.find((r) => r.checkpoint_id === "geo-prompt-01")?.status).toBe("pass");
+    expect(enriched.unifiedGraphAfterPreview.rows.find((r) => r.checkpoint_id === "geo-prompt-01")?.status).toBe("pass");
+
+    await expect(
+      publicCaller.enterprise.importPromptBatch({ domain: "example.com", content: "prompt" }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(
+      userCaller.enterprise.importPromptBatch({ domain: "example.com", content: "prompt" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      adminCaller.enterprise.importPromptBatch({
+        domain: "example.com",
+        content: "prompt,stage\nhello,decision",
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });

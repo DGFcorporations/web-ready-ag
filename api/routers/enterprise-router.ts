@@ -27,6 +27,11 @@ import {
   evaluateEnterprise4Layers,
   evaluateGeoPromptBenchmark,
   extractCleanMarkdown,
+  GeoPromptImportError,
+  GEO_PROMPT_IMPORT_MAX_CHARS,
+  geoPromptRunSchema,
+  geoPromptRunsSchema,
+  parseGeoPromptImportText,
   runEnterpriseParitySuite,
   serializeCheckpointsCsv,
   serializeCheckpointsMarkdown,
@@ -34,7 +39,7 @@ import {
   serializeRequiredFindingsMarkdown,
   toPublicMlDecisionRecord,
   type ExternalEntitySourceType,
-  type GeoPromptRunInput,
+  type GeoPromptImportResult,
   type LlmEngineId,
   type PromptStage,
 } from "../lib/enterprise";
@@ -52,17 +57,6 @@ import { defaultLiveAuditGuard, extractClientKey } from "../lib/rate-limit";
 
 const MAX_URL_LENGTH = 2048;
 
-const promptStageSchema = z.enum(["awareness", "consideration", "decision"]);
-const llmEngineSchema = z.enum([
-  "chatgpt",
-  "google_aio",
-  "google_ai_mode",
-  "perplexity",
-  "claude",
-  "copilot",
-]);
-const provenanceSchema = z.enum(["owned", "earned_third_party", "competitor"]);
-const sentimentSchema = z.enum(["favorable", "neutral", "unfavorable"]);
 const sourceTypeSchema = z.enum([
   "gbp",
   "wikidata",
@@ -182,32 +176,11 @@ export const enterpriseRouter = createRouter({
   evaluateGeoBenchmark: publicQuery
     .input(
       z.object({
-        runs: z
-          .array(
-            z.object({
-              prompt: z.string().min(1).max(500),
-              stage: promptStageSchema,
-              engine: llmEngineSchema,
-              citedBrand: z.boolean(),
-              competitorCitations: z.number().int().min(0).max(100),
-              provenance: provenanceSchema,
-              sentiment: sentimentSchema,
-            }),
-          )
-          .max(2000),
+        runs: z.array(geoPromptRunSchema).max(2000),
       }),
     )
     .mutation(({ input }) => {
-      const normalized: GeoPromptRunInput[] = input.runs.map((r) => ({
-        prompt: r.prompt,
-        stage: r.stage as PromptStage,
-        engine: r.engine as LlmEngineId,
-        citedBrand: r.citedBrand,
-        competitorCitations: r.competitorCitations,
-        provenance: r.provenance,
-        sentiment: r.sentiment,
-      }));
-      return evaluateGeoPromptBenchmark(normalized);
+      return evaluateGeoPromptBenchmark(input.runs);
     }),
 
   corroborateEntity: publicQuery
@@ -374,21 +347,7 @@ export const enterpriseRouter = createRouter({
     .input(
       z.object({
         domain: z.string().min(1).max(255),
-        runs: z
-          .array(
-            z.object({
-              prompt: z.string().min(1).max(500),
-              stage: promptStageSchema,
-              engine: llmEngineSchema,
-              citedBrand: z.boolean(),
-              competitorCitations: z.number().int().min(0).default(0),
-              provenance: provenanceSchema,
-              sentiment: sentimentSchema,
-              responseExcerpt: z.string().max(2000).optional(),
-            }),
-          )
-          .min(1)
-          .max(500),
+        runs: geoPromptRunsSchema,
       }),
     )
     .mutation(async ({ input }) => {
@@ -407,6 +366,47 @@ export const enterpriseRouter = createRouter({
         })),
       );
       return evaluateGeoPromptBenchmark(input.runs);
+    }),
+
+  importPromptBatch: adminQuery
+    .input(
+      z.object({
+        domain: z.string().min(1).max(255),
+        content: z.string().min(1).max(GEO_PROMPT_IMPORT_MAX_CHARS),
+        format: z.enum(["auto", "csv", "json"]).default("auto"),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      let imported: GeoPromptImportResult;
+      try {
+        imported = parseGeoPromptImportText(input.content, input.format);
+      } catch (err) {
+        if (err instanceof GeoPromptImportError) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: err.message });
+        }
+        throw err;
+      }
+      const db = getDb();
+      await db.insert(llmPromptRuns).values(
+        imported.runs.map((r) => ({
+          domain: input.domain,
+          promptText: r.prompt,
+          stage: r.stage,
+          engine: r.engine,
+          citedBrand: r.citedBrand,
+          competitorCitations: r.competitorCitations,
+          provenance: r.provenance,
+          sentiment: r.sentiment,
+          responseExcerpt: r.responseExcerpt ?? null,
+        })),
+      );
+      return {
+        inserted: imported.runs.length,
+        uniquePrompts: imported.uniquePromptCount,
+        enginesCovered: imported.enginesCovered,
+        benchmark: evaluateGeoPromptBenchmark(imported.runs),
+        runs: imported.runs,
+      };
     }),
 
   listTelemetrySummary: adminQuery
@@ -634,6 +634,7 @@ export const enterpriseRouter = createRouter({
         ttfbMs: z.number().min(0).max(60_000).optional(),
         mobileHtml: z.string().max(MAX_HTML_BYTES).optional(),
         mobileTtfbMs: z.number().min(0).max(60_000).optional(),
+        geoPromptRuns: geoPromptRunsSchema.optional(),
         brandNameOverride: z.string().max(255).optional(),
         targetLocalContextTokens: z
           .union([z.literal(4096), z.literal(8192), z.literal(32768)])
@@ -684,6 +685,7 @@ export const enterpriseRouter = createRouter({
     .input(
       z.object({
         url: z.string().min(1).max(MAX_URL_LENGTH),
+        geoPromptRuns: geoPromptRunsSchema.optional(),
         brandNameOverride: z.string().max(255).optional(),
         targetLocalContextTokens: z
           .union([z.literal(4096), z.literal(8192), z.literal(32768)])
@@ -761,6 +763,7 @@ export const enterpriseRouter = createRouter({
           body: agentCardRes.text,
           truncated: Boolean(agentCardRes.truncated),
         },
+        geoPromptRuns: input.geoPromptRuns,
         brandNameOverride: input.brandNameOverride,
         targetLocalContextTokens: input.targetLocalContextTokens,
       };
@@ -861,6 +864,7 @@ export const enterpriseRouter = createRouter({
         ttfbMs: z.number().min(0).max(60_000).optional(),
         mobileHtml: z.string().max(MAX_HTML_BYTES).optional(),
         mobileTtfbMs: z.number().min(0).max(60_000).optional(),
+        geoPromptRuns: geoPromptRunsSchema.optional(),
       }),
     )
     .mutation(({ input }) => {
@@ -903,6 +907,7 @@ export const enterpriseRouter = createRouter({
         ttfbMs: input.ttfbMs,
         mobileHtml: input.mobileHtml,
         mobileTtfbMs: input.mobileTtfbMs,
+        geoPromptRuns: input.geoPromptRuns,
       });
       const requiredFindings = buildRequiredFindings(report);
       return {

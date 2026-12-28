@@ -11,7 +11,7 @@
 - **Architecture & Role:** Reuse the existing checkpoint DAG, the classic audit `STATUS_VALUE` half-point law (`pass=1`, `warn=0.5`, `fail=0`), the existing 7-layer rollup model, and the already-established GEO benchmark requirement of 25 unique buyer prompts. Ponytail decision: Rung 3/5 — reuse existing functions and make focused module edits; no new dependency or parallel scoring subsystem.
 - **Edge Cases:** Missing GEO prompt telemetry must be `not_applicable` rather than fabricated; a partially supplied prompt matrix makes unexecuted prompt slots deterministic failures because the 25-prompt coverage contract was measured and not met; `info` and `not_applicable` rows stay excluded from denominators; zero applicable rows degrade to the existing neutral `100` rollup behavior.
 - **Invariants:** Exactly 232 unique checkpoint rows; exactly one canonical point value per status; row-level scaled scores are only `100`, `50`, `0`, or `null`; overall, layer, engine, and industry scores remain weighted means scaled to `0-100`; the DAG stays cycle-free and byte-for-byte deterministic for identical input.
-- **Future Scalability:** `geoPromptRuns` is optional input, so offline scans remain zero-cost while live benchmark runners can later supply real measured prompt outcomes without changing the rubric shape.
+- **Future Scalability:** `geoPromptRuns` is optional input, so offline scans remain zero-cost while CSV/JSON prompt imports and the CLI/API accept measured prompt outcomes without changing the rubric shape.
 - **Failure Modes:** Continuous heuristic scores from mobile or benchmark inputs are normalized by status before rollup, preventing hidden fractional precision from bypassing the half-point contract; malformed or duplicate prompt rows collapse deterministically by normalized prompt text and first-seen order.
 - **Neighbor Interactions (2nd Invocation Paths):** The graph is consumed by `agent-enrichment.ts`, the enterprise tRPC router, required-findings JSON/Markdown, client HTML/SQL exports, benchmark measurement scripts, and persisted client-portal snapshots. The exported JSON gains `pointScore` and scoring metadata without changing the established 16-column agent CSV contract or the scaled `score` display semantics.
 - **Six-Month Sanity:** The +25 slots are not invented technical checks and do not fabricate AI-engine outcomes: they are the canonical 25 unique-prompt GEO measurement slots already required by the enterprise GEO benchmark. The +7 rows are explicit layer-integrity gates over the existing 200 evidence checkpoints.
@@ -97,6 +97,16 @@ The legacy exported `score` field remains the scaled `0/50/100` display value so
 
 - Existing `UnifiedCheckpointGraphInput` fields remain unchanged.
 - Optional `geoPromptRuns?: GeoPromptRunInput[]` supplies measured real-world prompt outcomes, either directly on the unified input or through `parityInput.geoPromptRuns`. Absence means `not_applicable`, never failure or pass by assumption.
+
+### Buyer-prompt import (implemented 2026-12-28)
+
+- `parseGeoPromptImportText(text, format)` accepts CSV or JSON (`format` = `auto`, `csv`, or `json`) and returns `{ format, runs, uniquePromptCount, enginesCovered }`.
+- Each run requires `prompt`, `stage` (`awareness` | `consideration` | `decision`), `engine` (`chatgpt` | `google_aio` | `google_ai_mode` | `perplexity` | `claude` | `copilot`), `citedBrand` (boolean, or CSV true/false, yes/no, 1/0), `provenance` (`owned` | `earned_third_party` | `competitor`), and `sentiment` (`favorable` | `neutral` | `unfavorable`).
+- Optional fields: `competitorCitations` (whole number 0-100, default 0) and `responseExcerpt` (text up to 2000 characters, stored as evidence only).
+- CSV headers and JSON keys are normalized case-insensitively with underscores, spaces, and hyphens ignored. JSON top level is an array or `{ "runs": [...] }`.
+- Validation fails closed with row-specific issues; it rejects bad headers, invalid enum/boolean/number values, malformed CSV/JSON, more than 500 runs, and imports over 5,000,000 characters. No partial import is scored.
+- Entry points: CLI `--prompts-file <csv|json>`, optional `geoPromptRuns` on `enrichSiteForAgents`, `runUnifiedCheckpointGraph`, `enrichLiveUrlForAgents`, and client-portal snapshot/rescan procedures, plus admin `importPromptBatch` for persisted runs.
+- The import is deterministic, offline, and free: it performs no network calls, no paid API calls, and never fabricates prompt outcomes or sentiment labels.
 
 ### Outputs
 

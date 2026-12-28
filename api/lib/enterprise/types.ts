@@ -193,6 +193,7 @@ export interface GeoPromptRunInput {
   competitorCitations: number;
   provenance: CitationProvenance;
   sentiment: SentimentLabel;
+  responseExcerpt?: string;
 }
 
 export interface GeoPromptBenchmarkResult {

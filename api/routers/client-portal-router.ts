@@ -14,8 +14,10 @@ import { getDb } from "../queries/connection";
 import {
   enrichSiteForAgents,
   generatePerSiteSql,
+  geoPromptRunsSchema,
   renderClientReportHtml,
   type AgentEnrichmentPackage,
+  type GeoPromptRunInput,
 } from "../lib/enterprise";
 import { buildRequiredFindings } from "../lib/enterprise/required-findings";
 import { auditHtmlOffline } from "../lib/seo-audit";
@@ -193,7 +195,10 @@ export function buildSnapshotPersistencePayload(pkg: AgentEnrichmentPackage, gen
   };
 }
 
-async function runLiveEnrichmentForUrl(targetUrl: string): Promise<AgentEnrichmentPackage> {
+async function runLiveEnrichmentForUrl(
+  targetUrl: string,
+  geoPromptRuns?: GeoPromptRunInput[],
+): Promise<AgentEnrichmentPackage> {
   const validation = validatePublicAuditUrl(targetUrl);
   if (!validation.ok || !validation.origin || !validation.url) {
     throw new TRPCError({
@@ -264,6 +269,7 @@ async function runLiveEnrichmentForUrl(targetUrl: string): Promise<AgentEnrichme
       body: agentCardRes.text,
       truncated: Boolean(agentCardRes.truncated),
     },
+    geoPromptRuns,
   };
 
   const firstPass = enrichSiteForAgents(enrichmentInput);
@@ -358,6 +364,7 @@ export const clientPortalRouter = createRouter({
         llmsFullTxt: z.string().max(MAX_HTML_BYTES).optional(),
         headers: z.record(z.string().max(128), z.string().max(4096)).optional(),
         ttfbMs: z.number().min(0).max(60_000).optional(),
+        geoPromptRuns: geoPromptRunsSchema.optional(),
       }),
     )
     .mutation(async ({ input }) => {
@@ -388,6 +395,7 @@ export const clientPortalRouter = createRouter({
         llmsTxt: input.llmsTxt,
         llmsFullTxt: input.llmsFullTxt,
         ttfbMs: input.ttfbMs,
+        geoPromptRuns: input.geoPromptRuns,
         classicReport,
       });
       const classicReportAfter = auditHtmlOffline({
@@ -406,6 +414,7 @@ export const clientPortalRouter = createRouter({
         llmsTxt: input.llmsTxt,
         llmsFullTxt: input.llmsFullTxt,
         ttfbMs: input.ttfbMs,
+        geoPromptRuns: input.geoPromptRuns,
         classicReport,
         classicReportAfter,
       });
@@ -636,7 +645,12 @@ export const clientPortalRouter = createRouter({
     }),
 
   requestRescan: authedQuery
-    .input(z.object({ clientDomainId: z.number().int().positive() }))
+    .input(
+      z.object({
+        clientDomainId: z.number().int().positive(),
+        geoPromptRuns: geoPromptRunsSchema.optional(),
+      }),
+    )
     .mutation(async ({ input, ctx }) => {
       const db = getDb();
       const [domain] = await db
@@ -658,7 +672,7 @@ export const clientPortalRouter = createRouter({
       }
 
       try {
-        const pkg = await runLiveEnrichmentForUrl(domain.domain);
+        const pkg = await runLiveEnrichmentForUrl(domain.domain, input.geoPromptRuns);
         const payload = buildSnapshotPersistencePayload(pkg);
         const [saved] = await db
           .insert(clientAuditSnapshots)

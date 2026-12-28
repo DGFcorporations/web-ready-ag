@@ -45,7 +45,7 @@ https://youtu.be/REPLACE_WITH_VIDEO_ID
 | Domain | Answer Engine Optimization (AEO), Generative Engine Optimization (GEO), AI Optimization (AIO), technical SEO, agent discovery |
 | Interface | Browser dashboard and marketing site (React Router), tRPC over HTTP, Hono routes, standalone TS CLI scripts |
 | Language / runtime | TypeScript, Node.js 20+ (CI and images use 22), React 19, Vite 7, Tailwind + shadcn/ui, Hono, tRPC 11, Drizzle ORM, MySQL |
-| Maturity | v0.0.0, MIT, CI runs lint/typecheck/test/build, 54 colocated Vitest files, Docker Compose self-host path |
+| Maturity | v0.0.0, MIT, CI runs lint/typecheck/test/build, 58 colocated Vitest files, Docker Compose self-host path |
 
 ## What ships in the repo
 
@@ -103,7 +103,7 @@ warehouse export, and required-findings labelling.
 | `geo`, `blog`, `testimonial` | list/get plus admin create, update, publish, delete |
 | `dashboard` | `stats`, `recentOrders`, `recentLeads`, `revenueByMonth`, `deploymentsByStatus` (admin) |
 | `titan` | `getSpec`, `auditHtml`, `auditHumanGrade`, `auditLiveUrl`, `generateArtifacts` |
-| `enterprise` | 24 procedures, including `runUnifiedCheckpointGraph`, `enrichSiteForAgents`, `crawlSites`, `analyzeBigQueryWarehouse`, `evaluateGeoBenchmark`, `runEnterpriseParityAudit`, `extractMarkdown` |
+| `enterprise` | 25 procedures, including `runUnifiedCheckpointGraph`, `enrichSiteForAgents`, `crawlSites`, `analyzeBigQueryWarehouse`, `evaluateGeoBenchmark`, `importPromptBatch`, `runEnterpriseParityAudit`, `extractMarkdown` |
 | `seoAudit` | `getSpec`, `runLive`, `auditHtml`, `compare` |
 
 Procedures are separated into public, authenticated, and admin lanes by `api/middleware.ts`.
@@ -144,7 +144,7 @@ types, error codes, and constants are in `contracts/`.
 
 | Script | Usage from its own header | What it does |
 |---|---|---|
-| `scripts/enrich-site.ts` | `npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--out-dir <dir>] [--json]` | Local agent-backend enrichment and enterprise parity run; writes drop-in artifacts (`entity-graph.jsonld`, `llms.txt`, `llms-full.txt`, `llms-chunks.jsonl`, `agent.json`, `api-catalog.json`, `webmcp-tools.js`, `robots.txt`, `edge-fast-path.ts`, `bigquery-warehouse.sql`, `enriched-preview.html`, `client-report.html`, `client-report.pdf`, `site-audit-results.sql`, `required-findings.json`, `required-findings.md`) |
+| `scripts/enrich-site.ts` | `npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--prompts-file <csv|json>] [--out-dir <dir>] [--json]` | Local agent-backend enrichment and enterprise parity run; writes drop-in artifacts (`entity-graph.jsonld`, `llms.txt`, `llms-full.txt`, `llms-chunks.jsonl`, `agent.json`, `api-catalog.json`, `webmcp-tools.js`, `robots.txt`, `edge-fast-path.ts`, `bigquery-warehouse.sql`, `enriched-preview.html`, `client-report.html`, `client-report.pdf`, `site-audit-results.sql`, `required-findings.json`, `required-findings.md`) |
 | `scripts/crawl-sites.ts` | `npx tsx scripts/crawl-sites.ts <url1> [url2 ...] [--json] [--ignore-robots] [--max-pages N] [--max-depth N] [--concurrency N] [--delay-ms N] [--timeout-ms N] [--max-child-sitemaps N]` | Self-owned multi-site crawler CLI; respects `robots.txt` by default |
 | `scripts/measure-global-benchmarks.ts` | run with `npx tsx` | Re-measures the five captured benchmark sites (Mayo Clinic, Cleveland Clinic, Cloudflare, Vercel, Stripe; stamped `2026-12-23T12:48:39Z`) |
 | `scripts/pdf-export.ts` | imported by `enrich-site.ts` | Renders a verified PDF via a locally installed Chromium binary |
@@ -153,6 +153,29 @@ types, error codes, and constants are in `contracts/`.
 
 `npx tsx` is documented in each script header. `tsx` is not a direct dependency of this project, so
 that first invocation resolves it separately.
+
+### Buyer-prompt import — scoring the 25 GEO checkpoints
+
+The 25 GEO prompt checkpoints score supplied buyer-prompt observations. The import never calls an AI
+engine or paid API. Pass `--prompts-file <csv|json>` to `scripts/enrich-site.ts`, send `geoPromptRuns`
+to the enrichment or unified-graph API, or store a batch with the admin prompt-import procedure.
+
+Each row records one prompt on one engine: `prompt`, `stage` (`awareness`, `consideration`,
+`decision`), `engine` (`chatgpt`, `google_aio`, `google_ai_mode`, `perplexity`, `claude`, `copilot`),
+`citedBrand` (true/false), `provenance` (`owned`, `earned_third_party`, `competitor`), and `sentiment`
+(`favorable`, `neutral`, `unfavorable`). `competitorCitations` (0-100, default 0) and
+`responseExcerpt` (up to 2000 characters) are optional. CSV headers and JSON keys are
+case-insensitive and accept snake_case, spaces, or hyphens.
+
+```csv
+prompt,stage,engine,citedBrand,competitorCitations,provenance,sentiment,responseExcerpt
+"best peptide clinic in austin",decision,chatgpt,true,2,earned_third_party,favorable,"Named the clinic first."
+```
+
+JSON may be an array of row objects or `{ "runs": [ ... ] }`. Imports fail closed on bad headers,
+invalid values, or more than 500 rows, with row-specific errors. Only the five pinned engines count
+toward a prompt slot; `copilot` is included in benchmark totals. Supplying fewer than 25 unique
+prompts leaves the remaining slots as failures, per the 232-checkpoint rubric contract.
 
 ## Get it
 
@@ -356,8 +379,9 @@ and 4-engine definitions are in `api/lib/seo-audit/dimensions.ts`.
 
 The classic 74-check engine is ported from OpenSEO and stays in `api/lib/seo-audit/`. On top of it,
 WebReady-AG adds the Titan 7-layer standard, 53 enterprise parity checks, 12 mobile-inspection checks,
-and 28 AI-engine/benchmark checks, then merges all 200 into one dependency graph with
-topologically-ordered remediation runbooks. See `api/lib/enterprise/unified-checkpoint-graph.ts`.
+and 28 AI-engine/benchmark checks, then merges all 232 (including 7 layer gates and 25 buyer-prompt
+slots) into one dependency graph with topologically-ordered remediation runbooks. See
+`api/lib/enterprise/unified-checkpoint-graph.ts`.
 
 </details>
 

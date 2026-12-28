@@ -1,6 +1,6 @@
 /*
  * Usage:
- *   npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--out-dir <dir>] [--json]
+ *   npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--prompts-file <csv|json>] [--out-dir <dir>] [--json]
  *
  * Self-owned local Agent Backend Enrichment & 36-Check Enterprise Parity CLI.
  * Runs deterministic archetype classification (shadow ML), extracts verified facts,
@@ -10,10 +10,19 @@
  * `robots.txt`, `edge-fast-path.ts`, `bigquery-warehouse.sql`, `enriched-preview.html`,
  * `client-report.html`, verified `client-report.pdf`, `site-audit-results.sql`,
  * `required-findings.json`, and `required-findings.md`).
+ * Pass `--prompts-file` with CSV or JSON reviewer-labelled buyer-prompt answers to
+ * score the 25 GEO visibility checkpoints without any paid API call.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { enrichSiteForAgents } from "../api/lib/enterprise/agent-enrichment";
+import {
+  GeoPromptImportError,
+  parseGeoPromptImportText,
+  type GeoPromptImportFormat,
+  type GeoPromptImportResult,
+} from "../api/lib/enterprise/geo-prompt-import";
+import type { GeoPromptRunInput } from "../api/lib/enterprise/types";
 import { generatePerSiteSql, renderClientReportHtml } from "../api/lib/enterprise/client-report";
 import { auditHtmlOffline } from "../api/lib/seo-audit";
 import { renderPdfFromHtml } from "./pdf-export";
@@ -22,6 +31,7 @@ import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, probeAiBotAccess, safeFetchText, vali
 interface CliConfig {
   url: string;
   htmlFile?: string;
+  promptsFile?: string;
   outDir?: string;
   asJson: boolean;
   markdownOnly: boolean;
@@ -30,6 +40,7 @@ interface CliConfig {
 function parseArgs(argv: string[]): CliConfig {
   let url = "";
   let htmlFile: string | undefined;
+  let promptsFile: string | undefined;
   let outDir: string | undefined;
   let asJson = false;
   let markdownOnly = false;
@@ -42,11 +53,13 @@ function parseArgs(argv: string[]): CliConfig {
       markdownOnly = true;
     } else if (arg === "--html-file") {
       htmlFile = argv[++i];
+    } else if (arg === "--prompts-file") {
+      promptsFile = argv[++i];
     } else if (arg === "--out-dir") {
       outDir = argv[++i];
     } else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--out-dir <dir>] [--json] [--markdown-only]",
+        "Usage: npx tsx scripts/enrich-site.ts <url> [--html-file <path>] [--prompts-file <csv|json>] [--out-dir <dir>] [--json] [--markdown-only]",
       );
       process.exit(0);
     } else if (!arg.startsWith("-") && !url) {
@@ -59,7 +72,26 @@ function parseArgs(argv: string[]): CliConfig {
   if (!url) {
     throw new Error("A target URL is required. Pass --help for usage.");
   }
-  return { url, htmlFile, outDir, asJson, markdownOnly };
+  return { url, htmlFile, promptsFile, outDir, asJson, markdownOnly };
+}
+
+function promptImportFormatForPath(filePath: string): GeoPromptImportFormat {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".json") return "json";
+  if (ext === ".csv") return "csv";
+  return "auto";
+}
+
+async function loadPromptImport(filePath: string): Promise<GeoPromptImportResult> {
+  const content = await readFile(filePath, "utf8");
+  try {
+    return parseGeoPromptImportText(content, promptImportFormatForPath(filePath));
+  } catch (err) {
+    if (err instanceof GeoPromptImportError) {
+      throw new Error(`${err.message}\nSource: ${filePath}`);
+    }
+    throw err;
+  }
 }
 
 function median(values: number[]): number | undefined {
@@ -96,6 +128,13 @@ async function main() {
   let mobileHtml: string | undefined;
   let mobileTtfbMs: number | undefined;
   let botProbes: Awaited<ReturnType<typeof probeAiBotAccess>> | undefined;
+  let geoPromptRuns: GeoPromptRunInput[] | undefined;
+  let promptImport: GeoPromptImportResult | undefined;
+
+  if (cfg.promptsFile) {
+    promptImport = await loadPromptImport(cfg.promptsFile);
+    geoPromptRuns = promptImport.runs;
+  }
 
   if (cfg.htmlFile) {
     html = await readFile(cfg.htmlFile, "utf8");
@@ -161,6 +200,7 @@ async function main() {
     mobileHtml,
     mobileTtfbMs,
     botProbes,
+    geoPromptRuns,
     classicReport,
   };
   const firstPass = enrichSiteForAgents(enrichmentInput);
@@ -247,6 +287,13 @@ async function main() {
   console.log(
     `- 4-Engine Benchmarks (Preview): SEO=${gAfter.engineBenchmarks.seo.score} AEO=${gAfter.engineBenchmarks.aeo.score} GEO=${gAfter.engineBenchmarks.geo.score} AIO=${gAfter.engineBenchmarks.aio.score}`,
   );
+  if (promptImport) {
+    const promptRows = g.rows.filter((r) => r.suite === "geo_prompt_25");
+    const count = (status: string) => promptRows.filter((r) => r.status === status).length;
+    console.log(
+      `- Buyer-Prompt Import: ${promptImport.runs.length} answer(s), ${promptImport.uniquePromptCount} unique prompt(s), ${promptImport.enginesCovered.length} engine(s); GEO checkpoints: ${count("pass")} pass, ${count("warn")} warn, ${count("fail")} fail, ${count("not_applicable")} n/a`,
+    );
+  }
   console.log(
     `- Clean Markdown Extraction: ${pkg.cleanMarkdownExtracted.metrics.wordCount} words, ${pkg.cleanMarkdownExtracted.metrics.markdownTokenEstimate} tokens (${pkg.cleanMarkdownExtracted.metrics.tokenSavingsPct}% token savings), ${pkg.cleanMarkdownExtracted.metrics.chunkCount} local-LLM chunks`,
   );

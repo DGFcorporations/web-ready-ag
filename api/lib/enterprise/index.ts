@@ -5,6 +5,7 @@ export * from "./hydration-redirect";
 export * from "./aeo-rag-auditor";
 export * from "./json-ld-graph-validator";
 export * from "./geo-benchmark";
+export * from "./geo-prompt-import";
 export * from "./cross-source-corroborator";
 export * from "./agent-readiness";
 export * from "./evaluator";
