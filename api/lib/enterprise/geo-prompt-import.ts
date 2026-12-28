@@ -9,12 +9,12 @@ import type {
 
 export const GEO_PROMPT_IMPORT_MAX_RUNS = 500;
 export const GEO_PROMPT_IMPORT_MAX_CHARS = 5_000_000;
-export const GEO_PROMPT_MAX_LENGTH = 500;
-export const GEO_PROMPT_EXCERPT_MAX_LENGTH = 2000;
-export const GEO_PROMPT_COMPETITOR_CITATIONS_MAX = 100;
+const GEO_PROMPT_MAX_LENGTH = 500;
+const GEO_PROMPT_EXCERPT_MAX_LENGTH = 2000;
+const GEO_PROMPT_COMPETITOR_CITATIONS_MAX = 100;
 
-export const GEO_PROMPT_STAGES = ["awareness", "consideration", "decision"] as const satisfies readonly PromptStage[];
-export const GEO_PROMPT_ENGINES = [
+const GEO_PROMPT_STAGES = ["awareness", "consideration", "decision"] as const satisfies readonly PromptStage[];
+const GEO_PROMPT_ENGINES = [
   "chatgpt",
   "google_aio",
   "google_ai_mode",
@@ -22,8 +22,8 @@ export const GEO_PROMPT_ENGINES = [
   "claude",
   "copilot",
 ] as const satisfies readonly LlmEngineId[];
-export const GEO_PROMPT_PROVENANCES = ["owned", "earned_third_party", "competitor"] as const satisfies readonly CitationProvenance[];
-export const GEO_PROMPT_SENTIMENTS = ["favorable", "neutral", "unfavorable"] as const satisfies readonly SentimentLabel[];
+const GEO_PROMPT_PROVENANCES = ["owned", "earned_third_party", "competitor"] as const satisfies readonly CitationProvenance[];
+const GEO_PROMPT_SENTIMENTS = ["favorable", "neutral", "unfavorable"] as const satisfies readonly SentimentLabel[];
 
 export const geoPromptRunSchema = z.object({
   prompt: z.string().trim().min(1).max(GEO_PROMPT_MAX_LENGTH),
@@ -261,6 +261,7 @@ function parseCsvRows(input: string): CsvRow[] {
   let cells: string[] = [];
   let field = "";
   let inQuotes = false;
+  let quoteClosed = false;
   let line = 1;
   let rowStartLine = 1;
   let quoteStartLine = 1;
@@ -286,6 +287,7 @@ function parseCsvRows(input: string): CsvRow[] {
           continue;
         }
         inQuotes = false;
+        quoteClosed = true;
         index += 1;
         continue;
       }
@@ -305,6 +307,28 @@ function parseCsvRows(input: string): CsvRow[] {
       field += ch;
       index += 1;
       continue;
+    }
+
+    if (quoteClosed) {
+      if (ch === ",") {
+        cells.push(field);
+        field = "";
+        quoteClosed = false;
+        index += 1;
+        continue;
+      }
+      if (ch === "\r" || ch === "\n") {
+        if (ch === "\r" && text[index + 1] === "\n") index += 2;
+        else index += 1;
+        quoteClosed = false;
+        pushRow();
+        line += 1;
+        rowStartLine = line;
+        continue;
+      }
+      throw new GeoPromptImportError([
+        `CSV quoted field ending on line ${line} has unexpected characters after the closing quote.`,
+      ]);
     }
 
     if (ch === '"' && field === "") {

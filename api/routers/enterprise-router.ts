@@ -40,6 +40,7 @@ import {
   toPublicMlDecisionRecord,
   type ExternalEntitySourceType,
   type GeoPromptImportResult,
+  type GeoPromptRunInput,
   type LlmEngineId,
   type PromptStage,
 } from "../lib/enterprise";
@@ -56,6 +57,20 @@ import { auditHtmlAgainstTitanStandard } from "../lib/titan-engine";
 import { defaultLiveAuditGuard, extractClientKey } from "../lib/rate-limit";
 
 const MAX_URL_LENGTH = 2048;
+
+function promptRunInsertRows(domain: string, runs: GeoPromptRunInput[]) {
+  return runs.map((r) => ({
+    domain,
+    promptText: r.prompt,
+    stage: r.stage,
+    engine: r.engine,
+    citedBrand: r.citedBrand,
+    competitorCitations: r.competitorCitations,
+    provenance: r.provenance,
+    sentiment: r.sentiment,
+    responseExcerpt: r.responseExcerpt ?? null,
+  }));
+}
 
 const sourceTypeSchema = z.enum([
   "gbp",
@@ -352,19 +367,7 @@ export const enterpriseRouter = createRouter({
     )
     .mutation(async ({ input }) => {
       const db = getDb();
-      await db.insert(llmPromptRuns).values(
-        input.runs.map((r) => ({
-          domain: input.domain,
-          promptText: r.prompt,
-          stage: r.stage,
-          engine: r.engine,
-          citedBrand: r.citedBrand,
-          competitorCitations: r.competitorCitations,
-          provenance: r.provenance,
-          sentiment: r.sentiment,
-          responseExcerpt: r.responseExcerpt ?? null,
-        })),
-      );
+      await db.insert(llmPromptRuns).values(promptRunInsertRows(input.domain, input.runs));
       return evaluateGeoPromptBenchmark(input.runs);
     }),
 
@@ -387,23 +390,9 @@ export const enterpriseRouter = createRouter({
         throw err;
       }
       const db = getDb();
-      await db.insert(llmPromptRuns).values(
-        imported.runs.map((r) => ({
-          domain: input.domain,
-          promptText: r.prompt,
-          stage: r.stage,
-          engine: r.engine,
-          citedBrand: r.citedBrand,
-          competitorCitations: r.competitorCitations,
-          provenance: r.provenance,
-          sentiment: r.sentiment,
-          responseExcerpt: r.responseExcerpt ?? null,
-        })),
-      );
+      await db.insert(llmPromptRuns).values(promptRunInsertRows(input.domain, imported.runs));
       return {
         inserted: imported.runs.length,
-        uniquePrompts: imported.uniquePromptCount,
-        enginesCovered: imported.enginesCovered,
         benchmark: evaluateGeoPromptBenchmark(imported.runs),
         runs: imported.runs,
       };

@@ -5,7 +5,7 @@ import {
   GeoPromptImportError,
   parseGeoPromptImportText,
 } from "./geo-prompt-import";
-import type { LlmEngineId } from "./types";
+import type { GeoPromptRunInput, LlmEngineId } from "./types";
 import { buildUnifiedCheckpointGraph } from "./unified-checkpoint-graph";
 
 const PINNED_ENGINES: LlmEngineId[] = [
@@ -194,11 +194,52 @@ describe("Buyer-prompt import (CSV/JSON) for the 25 GEO checkpoints", () => {
     );
   });
 
-  it("is deterministic for identical input", () => {
-    const csv = fullMatrixCsv();
-    const first = parseGeoPromptImportText(csv);
-    const second = parseGeoPromptImportText(csv);
-    expect(second).toEqual(first);
+  it("counts whitespace-only prompt variants once in the importer, benchmark, and graph", () => {
+    const csv = [
+      "prompt,stage,engine,citedBrand,provenance,sentiment",
+      "best   clinic in austin,decision,chatgpt,true,owned,favorable",
+      '"best clinic in austin",decision,perplexity,true,owned,favorable',
+    ].join("\n");
+    const parsed = parseGeoPromptImportText(csv);
+    expect(parsed.runs.map((run) => run.prompt)).toEqual([
+      "best clinic in austin",
+      "best clinic in austin",
+    ]);
+    expect(parsed.uniquePromptCount).toBe(1);
+
+    const directRuns: GeoPromptRunInput[] = [
+      {
+        prompt: "best  clinic in austin",
+        stage: "decision",
+        engine: "chatgpt",
+        citedBrand: true,
+        competitorCitations: 0,
+        provenance: "owned",
+        sentiment: "favorable",
+      },
+      {
+        prompt: " best clinic in austin ",
+        stage: "decision",
+        engine: "perplexity",
+        citedBrand: true,
+        competitorCitations: 0,
+        provenance: "owned",
+        sentiment: "favorable",
+      },
+    ];
+    expect(evaluateGeoPromptBenchmark(directRuns).uniquePromptsCount).toBe(1);
+
+    const graph = buildUnifiedCheckpointGraph({
+      url: "https://apex.example.com/",
+      html: SAMPLE_HTML,
+      robotsTxt: "User-agent: *\nAllow: /\n",
+      hasLlmsTxt: true,
+      geoPromptRuns: directRuns,
+    });
+    const firstRow = graph.rows.find((row) => row.checkpoint_id === "geo-prompt-01");
+    const secondRow = graph.rows.find((row) => row.checkpoint_id === "geo-prompt-02");
+    expect(firstRow?.measured_value).toContain("2/5 engines measured");
+    expect(secondRow?.measured_value).toContain("1/25 unique prompts supplied");
   });
 
   it("rejects missing headers, bad values, bad JSON, and malformed CSV with row-specific issues", () => {
@@ -251,6 +292,15 @@ describe("Buyer-prompt import (CSV/JSON) for the 25 GEO checkpoints", () => {
       ),
     );
     expect(unterminated.issues[0]).toContain("is not closed");
+
+    const trailingQuoteGarbage = captureImportError(() =>
+      parseGeoPromptImportText(
+        'prompt,stage,engine,citedBrand,provenance,sentiment\n"hello"x,decision,chatgpt,true,owned,favorable\n',
+      ),
+    );
+    expect(trailingQuoteGarbage.issues[0]).toContain(
+      "unexpected characters after the closing quote",
+    );
 
     const extraColumns = captureImportError(() =>
       parseGeoPromptImportText(

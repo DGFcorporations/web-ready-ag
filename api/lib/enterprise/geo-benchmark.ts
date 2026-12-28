@@ -234,7 +234,7 @@ export function evaluateGeoPromptBenchmark(
   const engineTotals: Record<string, { total: number; cited: number }> = {};
 
   for (const run of runs) {
-    uniquePrompts.add(run.prompt.trim().toLowerCase());
+    uniquePrompts.add(run.prompt.replace(/\s+/g, " ").trim().toLowerCase());
     enginesSet.add(run.engine);
 
     if (run.citedBrand) {
