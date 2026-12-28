@@ -5,6 +5,7 @@ import { corroborateCrossSourceEntities } from "./cross-source-corroborator";
 import {
   auditGeoFreshnessAndDensity,
   evaluateGeoPromptBenchmark,
+  GEO_PROMPT_PINNED_ENGINES,
 } from "./geo-benchmark";
 import {
   analyzeHydrationParity,
@@ -147,8 +148,11 @@ export function evaluateEnterprise4Layers(
       );
     }
     if (!geoBenchmark.passes5EngineMinimum) {
+      const pinnedCovered = geoBenchmark.enginesCovered.filter((engine) =>
+        GEO_PROMPT_PINNED_ENGINES.includes(engine),
+      ).length;
       geoRemediations.push(
-        `Expand LLM coverage from ${geoBenchmark.enginesCovered.length} to >= 5 AI engines.`,
+        `Expand pinned LLM coverage from ${pinnedCovered} to all ${GEO_PROMPT_PINNED_ENGINES.length} AI engines.`,
       );
     }
     if (!geoBenchmark.passesSentimentTarget) {

@@ -25,6 +25,10 @@ import { STATUS_VALUE, gradeFor } from "../seo-audit/grades";
 import type { AuditReport, EngineId } from "../seo-audit/types";
 import { sha256Hex } from "./deterministic-ml";
 import {
+  GEO_PROMPT_PINNED_ENGINES,
+  normalizeGeoPromptKey,
+} from "./geo-benchmark";
+import {
   computeBenchmarkDeltas,
   GLOBAL_BENCHMARK_SITES,
   type BenchmarkDeltaRow,
@@ -65,13 +69,7 @@ export const CHECKPOINT_POINT_VALUES = {
   fail: STATUS_VALUE.fail,
 } as const;
 
-export const GEO_PROMPT_BENCHMARK_ENGINES: readonly LlmEngineId[] = [
-  "chatgpt",
-  "google_aio",
-  "google_ai_mode",
-  "perplexity",
-  "claude",
-];
+export const GEO_PROMPT_BENCHMARK_ENGINES: readonly LlmEngineId[] = GEO_PROMPT_PINNED_ENGINES;
 
 export const AGENT_CHECKPOINT_COLUMNS = [
   "step_order",
@@ -732,10 +730,6 @@ function buildLayerIntegrityCheckpointRows(
     });
   }
   return rows;
-}
-
-function normalizeGeoPromptKey(prompt: string): string {
-  return prompt.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 function buildGeoPromptCheckpointRows(

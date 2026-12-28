@@ -394,7 +394,6 @@ export const enterpriseRouter = createRouter({
       return {
         inserted: imported.runs.length,
         benchmark: evaluateGeoPromptBenchmark(imported.runs),
-        runs: imported.runs,
       };
     }),
 

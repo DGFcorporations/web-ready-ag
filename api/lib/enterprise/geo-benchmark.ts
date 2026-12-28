@@ -6,6 +6,18 @@ import type {
   PromptStage,
 } from "./types";
 
+export const GEO_PROMPT_PINNED_ENGINES: readonly LlmEngineId[] = [
+  "chatgpt",
+  "google_aio",
+  "google_ai_mode",
+  "perplexity",
+  "claude",
+];
+
+export function normalizeGeoPromptKey(prompt: string): string {
+  return prompt.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 export const GA4_AI_REFERRAL_DOMAINS = [
   "chatgpt.com",
   "chat.openai.com",
@@ -234,7 +246,7 @@ export function evaluateGeoPromptBenchmark(
   const engineTotals: Record<string, { total: number; cited: number }> = {};
 
   for (const run of runs) {
-    uniquePrompts.add(run.prompt.replace(/\s+/g, " ").trim().toLowerCase());
+    uniquePrompts.add(normalizeGeoPromptKey(run.prompt));
     enginesSet.add(run.engine);
 
     if (run.citedBrand) {
@@ -320,7 +332,7 @@ export function evaluateGeoPromptBenchmark(
     byStage,
     byEngine,
     passes25PromptMinimum: uniquePromptsCount >= 25,
-    passes5EngineMinimum: enginesCovered.length >= 5,
+    passes5EngineMinimum: GEO_PROMPT_PINNED_ENGINES.every((engine) => enginesSet.has(engine)),
     passesSentimentTarget: totalRuns > 0 && sentimentBreakdown.favorablePct >= 90,
   };
 }

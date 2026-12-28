@@ -77,6 +77,23 @@ describe("Enterprise GEO Prompt Benchmarks, Statistical Density & Freshness Pari
     expect(bench.passesSentimentTarget).toBe(true);
   });
 
+  it("requires all five pinned engines for the five-engine minimum even when copilot is present", () => {
+    const engines: LlmEngineId[] = ["chatgpt", "google_aio", "google_ai_mode", "perplexity", "copilot"];
+    const runs: GeoPromptRunInput[] = engines.map((engine) => ({
+      prompt: "best clinic in austin",
+      stage: "decision",
+      engine,
+      citedBrand: true,
+      competitorCitations: 0,
+      provenance: "owned",
+      sentiment: "favorable",
+    }));
+
+    const bench = evaluateGeoPromptBenchmark(runs);
+    expect(bench.enginesCovered).toContain("copilot");
+    expect(bench.passes5EngineMinimum).toBe(false);
+  });
+
   it("classifies GA4 AI referral referrers cleanly", () => {
     expect(GA4_AI_REFERRAL_DOMAINS).toContain("chatgpt.com");
     expect(GA4_AI_REFERRAL_DOMAINS).toContain("perplexity.ai");

@@ -3,6 +3,7 @@ import { evaluateGeoPromptBenchmark } from "./geo-benchmark";
 import {
   GEO_PROMPT_IMPORT_MAX_RUNS,
   GeoPromptImportError,
+  geoPromptRunsSchema,
   parseGeoPromptImportText,
 } from "./geo-prompt-import";
 import type { GeoPromptRunInput, LlmEngineId } from "./types";
@@ -228,6 +229,11 @@ describe("Buyer-prompt import (CSV/JSON) for the 25 GEO checkpoints", () => {
       },
     ];
     expect(evaluateGeoPromptBenchmark(directRuns).uniquePromptsCount).toBe(1);
+
+    const schemaRuns = geoPromptRunsSchema.parse([
+      { ...directRuns[0], prompt: "  best   clinic\n in austin  " },
+    ]);
+    expect(schemaRuns[0].prompt).toBe("best clinic in austin");
 
     const graph = buildUnifiedCheckpointGraph({
       url: "https://apex.example.com/",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeGeoPromptKey } from "./geo-benchmark";
 import type {
   CitationProvenance,
   GeoPromptRunInput,
@@ -26,7 +27,12 @@ const GEO_PROMPT_PROVENANCES = ["owned", "earned_third_party", "competitor"] as 
 const GEO_PROMPT_SENTIMENTS = ["favorable", "neutral", "unfavorable"] as const satisfies readonly SentimentLabel[];
 
 export const geoPromptRunSchema = z.object({
-  prompt: z.string().trim().min(1).max(GEO_PROMPT_MAX_LENGTH),
+  prompt: z
+    .string()
+    .trim()
+    .min(1)
+    .max(GEO_PROMPT_MAX_LENGTH)
+    .transform((value) => value.replace(/\s+/g, " ")),
   stage: z.enum(GEO_PROMPT_STAGES),
   engine: z.enum(GEO_PROMPT_ENGINES),
   citedBrand: z.boolean(),
@@ -523,7 +529,7 @@ export function parseGeoPromptImportText(
   const uniquePrompts = new Set<string>();
   const engines: LlmEngineId[] = [];
   for (const run of parsed.runs) {
-    uniquePrompts.add(run.prompt.toLowerCase());
+    uniquePrompts.add(normalizeGeoPromptKey(run.prompt));
     if (!engines.includes(run.engine)) engines.push(run.engine);
   }
 
