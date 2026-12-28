@@ -1,5 +1,5 @@
 /**
- * Unified 160-Checkpoint & Directed Acyclic Graph (DAG) System for WebReady-AG.
+ * Unified 232-Checkpoint & Directed Acyclic Graph (DAG) System for WebReady-AG.
  *
  * Unifies all three audit suites into ONE deterministic checkpoint & graph fabric:
  *   - 74 Classic SEO Checkpoints (OpenSEO ported & adapted for WebReady-AG)
@@ -7,7 +7,9 @@
  *   - 53 Enterprise Parity Checkpoints (Semrush, Ahrefs, BigQuery, Vercel/Cloud, Cloud/Local LLM, Schema.org)
  *   - 12 Dedicated Mobile Inspection Checkpoints
  *   - 28 AI-Engine Readiness & Global Benchmark Parity Checkpoints
- *   Total = 200 deterministic checkpoints + 7 Layer nodes + 4 Engine nodes + 6 Benchmark nodes = 217 Graph Nodes.
+ *   - 7 Layer-Integrity Synthesis Checkpoints
+ *   - 25 GEO Buyer-Prompt Measurement Checkpoints
+ *   Total = 232 deterministic checkpoints + 7 Layer nodes + 4 Engine nodes + 6 Benchmark nodes = 249 Graph Nodes.
  *
  * 100% browser-safe + Node-safe pure TypeScript (zero circular imports, zero external API calls).
  * Produces exact 16-column deterministic records, RFC 4180 CSV, and Agent Markdown Execution Runbooks
@@ -19,7 +21,7 @@ import {
   DIMENSION_ENGINES,
   DIMENSION_LAYERS,
 } from "../seo-audit/dimensions";
-import { gradeFor } from "../seo-audit/grades";
+import { STATUS_VALUE, gradeFor } from "../seo-audit/grades";
 import type { AuditReport, EngineId } from "../seo-audit/types";
 import { sha256Hex } from "./deterministic-ml";
 import {
@@ -38,17 +40,38 @@ import {
   type EnterpriseParityInput,
   type EnterpriseParityReport,
 } from "./parity-suite";
+import type { GeoPromptRunInput, LlmEngineId } from "./types";
 
 export const CLASSIC_CHECKPOINT_COUNT = 74;
 export const TITAN_CHECKPOINT_COUNT = 33;
 export const MOBILE_CHECKPOINT_COUNT = 12;
 export const AI_BENCHMARK_CHECKPOINT_COUNT = 28;
-export const UNIFIED_CHECKPOINT_COUNT =
+export const BASE_EVIDENCE_CHECKPOINT_COUNT =
   CLASSIC_CHECKPOINT_COUNT +
   TITAN_CHECKPOINT_COUNT +
   ENTERPRISE_PARITY_CHECK_COUNT +
   MOBILE_CHECKPOINT_COUNT +
   AI_BENCHMARK_CHECKPOINT_COUNT; // 200
+export const LAYER_INTEGRITY_CHECKPOINT_COUNT = 7;
+export const GEO_PROMPT_CHECKPOINT_COUNT = 25;
+export const UNIFIED_CHECKPOINT_COUNT =
+  BASE_EVIDENCE_CHECKPOINT_COUNT +
+  LAYER_INTEGRITY_CHECKPOINT_COUNT +
+  GEO_PROMPT_CHECKPOINT_COUNT; // 232
+
+export const CHECKPOINT_POINT_VALUES = {
+  pass: STATUS_VALUE.pass,
+  warn: STATUS_VALUE.warn,
+  fail: STATUS_VALUE.fail,
+} as const;
+
+export const GEO_PROMPT_BENCHMARK_ENGINES: readonly LlmEngineId[] = [
+  "chatgpt",
+  "google_aio",
+  "google_ai_mode",
+  "perplexity",
+  "claude",
+];
 
 export const AGENT_CHECKPOINT_COLUMNS = [
   "step_order",
@@ -76,7 +99,9 @@ export type CheckpointSuiteId =
   | "titan_33"
   | "enterprise_parity_53"
   | "mobile_12"
-  | "ai_benchmark_28";
+  | "ai_benchmark_28"
+  | "layer_integrity_7"
+  | "geo_prompt_25";
 
 export type IndustryBenchmarkId =
   | "OpenSEO"
@@ -98,7 +123,10 @@ export interface UnifiedCheckpointRow {
   primary_engine: EngineId;
   engines: EngineId[];
   status: UnifiedCheckpointStatus;
-  score: number | null;
+  /** Canonical checkpoint credit: pass=1.0, warn=0.5, fail=0.0; unscored rows are null. */
+  pointScore: 1 | 0.5 | 0 | null;
+  /** Scaled display score derived from pointScore: pass=100, warn=50, fail=0; unscored rows are null. */
+  score: 100 | 50 | 0 | null;
   weight: number;
   priority: "high" | "medium" | "low";
   deterministic_goal: string;
@@ -113,6 +141,7 @@ export interface CheckpointGraphNode {
   kind: "checkpoint" | "layer" | "engine" | "benchmark";
   label: string;
   status?: UnifiedCheckpointStatus;
+  pointScore?: number | null;
   score?: number | null;
 }
 
@@ -183,15 +212,33 @@ export interface UnifiedCheckpointGraphInput {
   ttfbMs?: number;
   mobileHtml?: string;
   mobileTtfbMs?: number;
+  geoPromptRuns?: GeoPromptRunInput[];
+}
+
+export interface UnifiedCheckpointScoringMetadata {
+  version: "wra-232-halfpoint-rubric-v1";
+  totalCheckpoints: number;
+  baseEvidenceCheckpoints: number;
+  layerIntegrityCheckpoints: number;
+  geoPromptCheckpoints: number;
+  scaleMax: 100;
+  pointValues: {
+    pass: 1;
+    warn: 0.5;
+    fail: 0;
+  };
+  denominator: string;
+  formula: string;
 }
 
 export interface UnifiedCheckpointGraphReport {
-  version: "3.0.0";
+  version: "4.0.0";
   url: string;
   totalCheckpoints: number;
   columns: readonly AgentCheckpointColumn[];
   overallScore: number;
   grade: string;
+  scoring: UnifiedCheckpointScoringMetadata;
   cycleFree: boolean;
   graphFingerprintSha256: string;
   rows: UnifiedCheckpointRow[];
@@ -584,8 +631,8 @@ export function isDerivedBenchmarkRow(row: { checkpoint_id?: string }): boolean 
   return Boolean(row.checkpoint_id && row.checkpoint_id.startsWith("bench-"));
 }
 
-function computeRollupScore(
-  rows: Array<Pick<UnifiedCheckpointRow, "status" | "score" | "weight"> & { checkpoint_id?: string }>,
+export function computeRollupScore(
+  rows: Array<Pick<UnifiedCheckpointRow, "status" | "pointScore" | "weight"> & { checkpoint_id?: string }>,
 ): {
   score: number;
   applicable: number;
@@ -600,16 +647,16 @@ function computeRollupScore(
       !isDerivedBenchmarkRow(r) &&
       r.status !== "info" &&
       r.status !== "not_applicable" &&
-      r.score !== null &&
+      r.pointScore !== null &&
       r.weight > 0,
   );
   let totalW = 0;
   let earnedW = 0;
   for (const r of applicable) {
     totalW += r.weight;
-    earnedW += r.weight * (r.score ?? 0);
+    earnedW += r.weight * (r.pointScore ?? 0);
   }
-  const score = totalW > 0 ? Math.round(earnedW / totalW) : 100;
+  const score = totalW > 0 ? Math.round((earnedW / totalW) * 100) : 100;
   return {
     score,
     applicable: applicable.length,
@@ -617,6 +664,170 @@ function computeRollupScore(
     warn: applicable.filter((r) => r.status === "warn").length,
     fail: applicable.filter((r) => r.status === "fail").length,
   };
+}
+
+export function checkpointPointScoreForStatus(status: UnifiedCheckpointStatus): 1 | 0.5 | 0 | null {
+  if (status === "pass") return CHECKPOINT_POINT_VALUES.pass;
+  if (status === "warn") return CHECKPOINT_POINT_VALUES.warn;
+  if (status === "fail") return CHECKPOINT_POINT_VALUES.fail;
+  return null;
+}
+
+function checkpointScoreFields(status: UnifiedCheckpointStatus): {
+  pointScore: 1 | 0.5 | 0 | null;
+  score: 100 | 50 | 0 | null;
+} {
+  const pointScore = checkpointPointScoreForStatus(status);
+  return {
+    pointScore,
+    score: pointScore === null ? null : ((pointScore * 100) as 100 | 50 | 0),
+  };
+}
+
+export function layerIntegrityStatusForScore(score: number): "pass" | "warn" | "fail" {
+  if (score >= 80) return "pass";
+  if (score >= 55) return "warn";
+  return "fail";
+}
+
+function layerIntegrityCheckpointId(layerId: number): string {
+  return `layer-${layerId}-integrity`;
+}
+
+function buildLayerIntegrityCheckpointRows(
+  baseEvidenceRows: Array<Omit<UnifiedCheckpointRow, "step_order">>,
+): Array<Omit<UnifiedCheckpointRow, "step_order">> {
+  const rows: Array<Omit<UnifiedCheckpointRow, "step_order">> = [];
+  for (const layer of DIMENSION_LAYERS) {
+    const layerId = layer.layerNumber;
+    const subset = baseEvidenceRows.filter((r) => r.layer_id === layerId);
+    const stats = computeRollupScore(subset);
+    const status: UnifiedCheckpointStatus =
+      stats.applicable === 0 ? "not_applicable" : layerIntegrityStatusForScore(stats.score);
+    const dependencies = subset
+      .filter((r) => !isDerivedBenchmarkRow(r))
+      .map((r) => r.checkpoint_id);
+    if (layerId > 1) dependencies.push(layerIntegrityCheckpointId(layerId - 1));
+    rows.push({
+      checkpoint_id: layerIntegrityCheckpointId(layerId),
+      suite: "layer_integrity_7",
+      source_benchmark: "WebReady-AG",
+      layer_id: layerId,
+      layer_name: layer.name,
+      primary_engine: "aio",
+      engines: ["seo", "aeo", "geo", "aio"],
+      status,
+      ...checkpointScoreFields(status),
+      weight: 1,
+      priority: "high",
+      deterministic_goal: "base evidence score pass at >=80; half credit at >=55; fail below 55",
+      measured_value:
+        stats.applicable === 0
+          ? "not measured (no applicable base evidence checkpoints in layer)"
+          : `base evidence score ${stats.score}/100 across ${stats.applicable} applicable checkpoints (${stats.passed} pass, ${stats.warn} warn, ${stats.fail} fail)`,
+      remediation:
+        "Walk this layer's failing and warning base evidence checkpoints in topological order; the layer-integrity gate is a synthesis row, not substitute evidence.",
+      artifact_target: "agent-runbook.md",
+      depends_on: dependencies,
+    });
+  }
+  return rows;
+}
+
+function normalizeGeoPromptKey(prompt: string): string {
+  return prompt.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function buildGeoPromptCheckpointRows(
+  geoPromptRuns: GeoPromptRunInput[] | undefined,
+): Array<Omit<UnifiedCheckpointRow, "step_order">> {
+  const rows: Array<Omit<UnifiedCheckpointRow, "step_order">> = [];
+  const supplied = Array.isArray(geoPromptRuns) && geoPromptRuns.length > 0;
+  const uniqueByKey = new Map<string, { display: string; runs: GeoPromptRunInput[] }>();
+
+  for (const run of geoPromptRuns ?? []) {
+    const key = normalizeGeoPromptKey(run.prompt);
+    if (!key) continue;
+    const existing = uniqueByKey.get(key);
+    if (existing) {
+      existing.runs.push(run);
+    } else {
+      uniqueByKey.set(key, { display: run.prompt.trim(), runs: [run] });
+    }
+  }
+  const uniquePrompts = Array.from(uniqueByKey.values());
+  const pinnedEngineSet = new Set<string>(GEO_PROMPT_BENCHMARK_ENGINES);
+
+  for (let idx = 0; idx < GEO_PROMPT_CHECKPOINT_COUNT; idx++) {
+    const slot = idx + 1;
+    const checkpointId = `geo-prompt-${String(slot).padStart(2, "0")}`;
+    const entry = uniquePrompts[idx];
+    let status: UnifiedCheckpointStatus;
+    let measured: string;
+
+    if (!supplied) {
+      status = "not_applicable";
+      measured = "not measured (geoPromptRuns not supplied); 0/25 unique prompts executed";
+    } else if (!entry) {
+      status = "fail";
+      measured = `prompt slot not executed; ${uniquePrompts.length}/25 unique prompts supplied`;
+    } else {
+      const byEngine = new Map<LlmEngineId, GeoPromptRunInput>();
+      for (const run of entry.runs) {
+        if (!pinnedEngineSet.has(run.engine) || byEngine.has(run.engine)) continue;
+        byEngine.set(run.engine, run);
+      }
+      const measuredCount = byEngine.size;
+      let favorableCitations = 0;
+      let brandCitations = 0;
+      let positiveSignals = 0;
+      let unfavorableRuns = 0;
+      for (const run of byEngine.values()) {
+        if (run.citedBrand) brandCitations++;
+        if (run.citedBrand && run.sentiment === "favorable") favorableCitations++;
+        if ((run.citedBrand && run.sentiment !== "unfavorable") || run.sentiment === "favorable") {
+          positiveSignals++;
+        }
+        if (run.sentiment === "unfavorable") unfavorableRuns++;
+      }
+
+      if (
+        measuredCount === GEO_PROMPT_BENCHMARK_ENGINES.length &&
+        favorableCitations >= 4 &&
+        unfavorableRuns === 0
+      ) {
+        status = "pass";
+      } else if (positiveSignals > 0) {
+        status = "warn";
+      } else {
+        status = "fail";
+      }
+      const displayPrompt = entry.display.replace(/\s+/g, " ").slice(0, 72);
+      measured = `prompt "${displayPrompt}"; ${measuredCount}/${GEO_PROMPT_BENCHMARK_ENGINES.length} engines measured; ${favorableCitations} favorable citations; ${brandCitations} brand citations; ${unfavorableRuns} unfavorable`;
+    }
+
+    rows.push({
+      checkpoint_id: checkpointId,
+      suite: "geo_prompt_25",
+      source_benchmark: "WebReady-AG",
+      layer_id: 6,
+      layer_name: LAYER_NAME_BY_ID.get(6) ?? "Layer 6",
+      primary_engine: "geo",
+      engines: ["geo", "aeo", "aio"],
+      status,
+      ...checkpointScoreFields(status),
+      weight: 1,
+      priority: "high",
+      deterministic_goal:
+        "25 unique buyer prompts x 5 pinned AI engines; pass requires full engine measurement, >=4 favorable brand citations, and zero unfavorable measured outcomes",
+      measured_value: measured,
+      remediation:
+        "Measure this buyer prompt across chatgpt, google_aio, google_ai_mode, perplexity, and claude; improve cited factual consensus with verified owned and earned third-party evidence — never fabricate AI answers.",
+      artifact_target: "geo-prompt-matrix.json",
+      depends_on: ["titan-l6-sameas-entity-consensus"],
+    });
+  }
+  return rows;
 }
 
 export function buildUnifiedCheckpointGraph(
@@ -645,18 +856,12 @@ export function buildUnifiedCheckpointGraph(
     const checkpointId = `classic-${rawId}`;
     const classicCheck = classicById.get(rawId);
     let status: UnifiedCheckpointStatus;
-    let score: number | null;
     let measured: string;
     let weight = 1;
     let priority: "high" | "medium" | "low" = "medium";
 
     if (classicCheck) {
       status = classicCheck.status;
-      score =
-        classicCheck.status === "info"
-          ? null
-          : classicCheck.score ??
-            (classicCheck.status === "pass" ? 100 : classicCheck.status === "warn" ? 50 : 0);
       measured = classicCheck.summary.slice(0, 140);
       weight = classicCheck.weight;
       priority = classicCheck.priority;
@@ -669,7 +874,6 @@ export function buildUnifiedCheckpointGraph(
         input.hasLlmsTxt,
       );
       status = fb.status;
-      score = fb.score;
       measured = fb.measured;
     }
 
@@ -682,7 +886,7 @@ export function buildUnifiedCheckpointGraph(
       primary_engine: dim.engine,
       engines: [dim.engine],
       status,
-      score,
+      ...checkpointScoreFields(status),
       weight,
       priority,
       deterministic_goal: classicGoalFor(rawId),
@@ -708,7 +912,7 @@ export function buildUnifiedCheckpointGraph(
       primary_engine: tc.primaryEngine,
       engines: tc.engines,
       status: isMeasured ? (passed ? "pass" : "fail") : "not_applicable",
-      score: isMeasured ? (passed ? 100 : 0) : null,
+      ...checkpointScoreFields(isMeasured ? (passed ? "pass" : "fail") : "not_applicable"),
       weight: 2,
       priority: tc.layer <= 2 || tc.layer === 7 ? "high" : "medium",
       deterministic_goal: tc.goal,
@@ -745,7 +949,7 @@ export function buildUnifiedCheckpointGraph(
       primary_engine: meta.primaryEngine,
       engines: meta.engines,
       status: pc.status,
-      score: pc.score,
+      ...checkpointScoreFields(pc.status),
       weight: pc.weight,
       priority: pc.severity === "error" ? "high" : pc.severity === "warning" ? "medium" : "low",
       deterministic_goal: meta.goal,
@@ -773,7 +977,7 @@ export function buildUnifiedCheckpointGraph(
       primary_engine: "seo",
       engines: mc.id.startsWith("mob-ua-") ? ["seo", "aeo", "geo", "aio"] : ["seo", "aio"],
       status: mc.status,
-      score: mc.score,
+      ...checkpointScoreFields(mc.status),
       weight: mc.id === "mob-viewport-meta" || mc.id === "mob-ua-parity-ratio" ? 2 : 1,
       priority: mc.id === "mob-viewport-meta" || mc.id === "mob-ua-parity-ratio" ? "high" : "medium",
       deterministic_goal: `mobile_check('${mc.id}').status == 'pass'`,
@@ -864,7 +1068,7 @@ export function buildUnifiedCheckpointGraph(
       primary_engine: ab.engine,
       engines: ab.engines,
       status: ab.status,
-      score: ab.score,
+      ...checkpointScoreFields(ab.status),
       weight: 1,
       priority: ab.id.startsWith("ai-llms-") || ab.id.startsWith("bench-") ? "high" : "medium",
       deterministic_goal: ab.goal,
@@ -874,11 +1078,20 @@ export function buildUnifiedCheckpointGraph(
       depends_on: ["classic-https"],
     });
   }
+  const baseEvidenceRows = rawRows.slice();
+  if (baseEvidenceRows.length !== BASE_EVIDENCE_CHECKPOINT_COUNT) {
+    throw new Error(
+      `Unified checkpoint graph invariant violated: expected ${BASE_EVIDENCE_CHECKPOINT_COUNT} base evidence rows, got ${baseEvidenceRows.length}`,
+    );
+  }
+  rawRows.push(...buildLayerIntegrityCheckpointRows(baseEvidenceRows));
+  rawRows.push(...buildGeoPromptCheckpointRows(input.geoPromptRuns ?? input.parityInput?.geoPromptRuns));
+
   const preLayers = Array.from({ length: 7 }, (_, idx) => {
     const layerId = idx + 1;
     return {
       layerId,
-      score: computeRollupScore(rawRows.filter((r) => r.layer_id === layerId)).score,
+      score: computeRollupScore(baseEvidenceRows.filter((r) => r.layer_id === layerId)).score,
     };
   });
   const benchmarkDeltas = computeBenchmarkDeltas({
@@ -951,7 +1164,7 @@ export function buildUnifiedCheckpointGraph(
     ...byId.get(id)!,
   }));
 
-  // 5. Build Typed Graph Nodes (200 checkpoints + 7 layers + 4 engines + 6 benchmarks = 217) & Edges
+  // 5. Build Typed Graph Nodes (232 checkpoints + 7 layers + 4 engines + 6 benchmarks = 249) & Edges
   const nodes: CheckpointGraphNode[] = [];
   const edges: CheckpointGraphEdge[] = [];
 
@@ -979,6 +1192,7 @@ export function buildUnifiedCheckpointGraph(
       kind: "checkpoint",
       label: r.checkpoint_id,
       status: r.status,
+      pointScore: r.pointScore,
       score: r.score,
     });
     edges.push({ from: r.checkpoint_id, to: `layer:${r.layer_id}`, relation: "belongs_to_layer" });
@@ -1056,8 +1270,16 @@ export function buildUnifiedCheckpointGraph(
     if (!meta) continue;
     const client = overallStats.score;
     r.status = client >= meta.score ? "pass" : client >= meta.warnFloor ? "warn" : "fail";
-    r.score = meta.score > 0 ? Math.min(100, Math.max(0, Math.round((client / meta.score) * 100))) : 0;
+    const canonical = checkpointScoreFields(r.status);
+    r.pointScore = canonical.pointScore;
+    r.score = canonical.score;
     r.measured_value = `${client}/100 vs ${meta.label} ${meta.score}/100 (delta ${client - meta.score})`;
+    const node = nodes.find((n) => n.id === r.checkpoint_id);
+    if (node) {
+      node.status = r.status;
+      node.pointScore = r.pointScore;
+      node.score = r.score;
+    }
   }
   const agentExecutionPlan = rows.filter((r) => r.status === "fail" || r.status === "warn");
 
@@ -1091,12 +1313,23 @@ export function buildUnifiedCheckpointGraph(
   }));
 
   return {
-    version: "3.0.0",
+    version: "4.0.0",
     url: input.url,
     totalCheckpoints: rows.length,
     columns: AGENT_CHECKPOINT_COLUMNS,
     overallScore: overallStats.score,
     grade: gradeFor(overallStats.score),
+    scoring: {
+      version: "wra-232-halfpoint-rubric-v1",
+      totalCheckpoints: rows.length,
+      baseEvidenceCheckpoints: BASE_EVIDENCE_CHECKPOINT_COUNT,
+      layerIntegrityCheckpoints: LAYER_INTEGRITY_CHECKPOINT_COUNT,
+      geoPromptCheckpoints: GEO_PROMPT_CHECKPOINT_COUNT,
+      scaleMax: 100,
+      pointValues: CHECKPOINT_POINT_VALUES,
+      denominator: "sum(weights of pass/warn/fail rows); info and not_applicable rows excluded",
+      formula: "round(100 * sum(weight * pointScore) / sum(weight))",
+    },
     cycleFree,
     graphFingerprintSha256,
     rows,
@@ -1156,6 +1389,7 @@ export function serializeCheckpointsMarkdown(report: UnifiedCheckpointGraphRepor
     ``,
     `- **Target URL**: ${report.url}`,
     `- **Unified Score**: ${report.overallScore}/100 (${report.grade})`,
+    `- **Scoring Rule**: pass=1.0 point, warn=0.5 point, fail=0.0 point; info/not_applicable excluded; weighted mean scaled to /100`,
     `- **Graph Integrity**: ${report.graph.nodeCount} nodes, ${report.graph.edgeCount} edges, cycle-free=${report.cycleFree}`,
     `- **Graph SHA-256**: \`${report.graphFingerprintSha256}\``,
     `- **Actionable Checkpoints (Fail / Warn)**: ${report.agentExecutionPlan.length}`,

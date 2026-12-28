@@ -2,7 +2,7 @@
 
 - **Status:** `IMPLEMENTED` (owner directive `1A`, 2026-12-27; all 4 repo gates + ML & Cost gate green)
 - **Target Repo:** `/home/chandler/Dev/repos/web-ready-ag`
-- **Owner Scope:** Multi-tenant, privacy-locked client portal for local clients to inspect their persisted 200-point WebReady-AG scores, historical trends, 4-engine / 7-layer / mobile / global-benchmark breakdowns, interactive remediation checklist, and one-click HTML / Print-PDF / Per-Site SQL downloads.
+- **Owner Scope:** Multi-tenant, privacy-locked client portal for local clients to inspect their persisted WebReady-AG unified-rubric scores, historical trends, 4-engine / 7-layer / mobile / global-benchmark breakdowns, interactive remediation checklist, and one-click HTML / Print-PDF / Per-Site SQL downloads.
 
 ---
 
@@ -45,7 +45,7 @@
 
 ### Frontend Client Portal
 - `[MODIFY]` `src/components/SEO.tsx` — Add optional `noindex?: boolean` prop to emit `<meta name="robots" content="noindex, nofollow">`.
-- `[NEW]` `src/pages/ClientPortal.tsx` — Clean, client-facing interactive 200-point scorecard, score trend timeline, 4-engine/7-layer/mobile/benchmark views, remediation tracker, and one-click HTML/PDF/SQL downloads.
+- `[NEW]` `src/pages/ClientPortal.tsx` — Clean, client-facing interactive unified-rubric scorecard, score trend timeline, 4-engine/7-layer/mobile/benchmark views, remediation tracker, and one-click HTML/PDF/SQL downloads.
 - `[NEW]` `src/pages/ClientPortal.test.tsx` — UI tests for authenticated client view, shared token view, status filtering, and noindex enforcement.
 - `[MODIFY]` `src/App.tsx` — Register `/portal` and `/portal/:token` routes.
 - `[MODIFY]` `src/pages/Dashboard.tsx` — Add direct "Open Client Visibility Portal" entry card for signed-in users.
@@ -54,9 +54,9 @@
 
 ## 3. Deterministic ML & Cost
 
-- **Baseline:** 0 persisted per-client 200-point portal snapshots, 0 tenant-isolated client views, and $0.00 external API cost per audit.
-- **ML seam:** `None` for portal persistence, tenant authorization, remediation tracking, or report rendering — all portal logic is 100% deterministic CRUD + rule-based scoring. Underlying 200-point audits retain WebReady-AG's already-pinned shadow linear classifier (`archetype-linear-v1`, shadow-only, zero LLM calls).
-- **Determinism:** Every saved snapshot stores the exact deterministic 200-point `graph_sha256` fingerprint, scores, and remediation rows with zero randomness and byte-for-byte repeatable HTML/SQL exports.
+- **Baseline:** 0 persisted per-client unified-rubric portal snapshots, 0 tenant-isolated client views, and $0.00 external API cost per audit.
+- **ML seam:** `None` for portal persistence, tenant authorization, remediation tracking, or report rendering — all portal logic is 100% deterministic CRUD + rule-based scoring. Underlying unified-rubric audits retain WebReady-AG's already-pinned shadow linear classifier (`archetype-linear-v1`, shadow-only, zero LLM calls).
+- **Determinism:** Every saved snapshot stores the exact deterministic unified-rubric `graph_sha256` fingerprint, scores, and remediation rows with zero randomness and byte-for-byte repeatable HTML/SQL exports.
 - **Data & eval:** Verified via unit and UI tests covering tenant isolation, token hashing/revocation, remediation state transitions, and full 4-gate verification (`npm run check`, `npm run lint`, `npm test`, `npm run build`).
 - **Cost target & measurement:** **$0.00 per audit and $0.00 per portal render** (0 LLM calls, 0 external paid API calls; runs within standard Cloudflare Pages + Hyperdrive/MySQL hosting).
 - **Fallback:** If the live portal database is unavailable, `scripts/enrich-site.ts` continues to generate identical standalone offline HTML/PDF/SQL bundles with zero data loss.

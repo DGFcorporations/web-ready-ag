@@ -233,6 +233,20 @@ export function runMobileInspection(input: MobileInspectionInput): MobileInspect
     mobHeadingParity,
   ];
 
+  // Canonical half-point checkpoint law: pass=100 (1.0 point), warn=50 (0.5 point), fail=0.
+  // The heuristic branches above determine status only; unified/mobile rollups never emit
+  // continuous partial scores such as 60/65/70/75 on a checkpoint row.
+  for (const check of checks) {
+    check.score =
+      check.status === "not_applicable"
+        ? null
+        : check.status === "pass"
+          ? 100
+          : check.status === "warn"
+            ? 50
+            : 0;
+  }
+
   const scored = checks.filter((c) => c.score !== null && c.status !== "not_applicable");
   const score =
     scored.length > 0

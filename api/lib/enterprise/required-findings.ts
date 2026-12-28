@@ -24,9 +24,11 @@ export const DETERMINISTIC_EXECUTION_FLOW = [
   "04_evaluate_enterprise_parity_53_in_parity_suite_order",
   "05_evaluate_mobile_12_in_mobile_inspection_order",
   "06_evaluate_ai_benchmark_28_in_declared_order",
-  "07_sort_rows_with_deterministic_kahn_topological_order",
-  "08_assign_step_order_sequentially_from_1",
-  "09_emit_required_findings_without_wall_clock_or_random_fields",
+  "07_evaluate_layer_integrity_7_from_base_evidence_rollups",
+  "08_evaluate_geo_prompt_25_from_supplied_measurements_without_fabrication",
+  "09_sort_rows_with_deterministic_kahn_topological_order",
+  "10_assign_step_order_sequentially_from_1",
+  "11_emit_required_findings_without_wall_clock_or_random_fields",
 ] as const;
 
 export type RequiredFindingStatus =

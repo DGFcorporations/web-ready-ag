@@ -27,7 +27,7 @@ import {
 } from "./deterministic-ml";
 import { validateJsonLdKnowledgeGraph } from "./json-ld-graph-validator";
 import { extractCleanMarkdown, type CleanMarkdownResult } from "./markdown-extractor";
-import type { WellKnownFetch } from "./types";
+import type { GeoPromptRunInput, WellKnownFetch } from "./types";
 
 export const ENTERPRISE_PARITY_CHECK_COUNT = 53;
 
@@ -135,6 +135,7 @@ export interface EnterpriseParityInput {
   cruxMetrics?: CruxOriginMetrics;
   aiReferrals?: AiReferralRecord[];
   ttfbMs?: number;
+  geoPromptRuns?: GeoPromptRunInput[];
   mlMode?: MlExecutionMode;
 }
 

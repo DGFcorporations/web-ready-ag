@@ -71,7 +71,7 @@ describe("Mobile inspection, Global benchmarks, Client report & Hardcoded-header
     });
     expect(deltas).toHaveLength(4);
     const cc = deltas.find((d) => d.id === "clevelandclinic")!;
-    expect(cc.scoreDelta).toBe(13);
+    expect(cc.scoreDelta).toBe(14);
     expect(cc.mobileParityDelta).toBeCloseTo(-0.008, 3);
     expect(cc.layerDeltas).toHaveLength(7);
     expect(cc.layerDeltas[0]).toEqual({ layerId: 1, benchmarkScore: 82, clientScore: 80, delta: -2 });

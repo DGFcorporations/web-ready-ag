@@ -1,5 +1,7 @@
 # SPEC — WebReady-AG 200-Point Mobile / PDF / HTML / SQL / Global AI-Ready Benchmark Upgrade
 
+> **Superseded for rubric composition on 2026-12-27:** the implemented checkpoint system is now the 232-checkpoint half-point rubric (`200 base evidence + 7 layer-integrity + 25 GEO buyer-prompt checkpoints`). This document remains the historical authority for the original 200-point mobile/PDF/HTML/SQL/global-benchmark slice; use `docs/architecture/232-checkpoint-rubric/232-checkpoint-rubric-contract.md` for the active scoring and checkpoint-count contract.
+
 - **Spec ID:** `web-ready-ag-200pt-mobile-pdf-global-benchmarks-spec`
 - **Written:** 2026-12-23 ~7:55 AM ET by SAGE
 - **OWNER-SIGNOFF:** SAGE

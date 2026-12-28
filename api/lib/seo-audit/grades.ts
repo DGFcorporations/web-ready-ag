@@ -90,7 +90,7 @@ export function toneFor(score: number): Status {
   return score >= 55 ? "warn" : "fail";
 }
 
-export const STATUS_VALUE: Record<Status, number> = { pass: 1, warn: 0.5, fail: 0, info: 0 };
+export const STATUS_VALUE = { pass: 1, warn: 0.5, fail: 0, info: 0 } as const satisfies Record<Status, number>;
 
 export const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
 

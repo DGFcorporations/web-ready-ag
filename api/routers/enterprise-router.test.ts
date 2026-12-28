@@ -177,14 +177,14 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
       mobileHtml: sampleHtml,
       mobileTtfbMs: 190,
     });
-    expect(unified.report.totalCheckpoints).toBe(200);
+    expect(unified.report.totalCheckpoints).toBe(232);
     expect(unified.report.cycleFree).toBe(true);
-    expect(unified.report.graph.nodeCount).toBe(217);
-    expect(unified.csv.trim().split("\n")).toHaveLength(201);
-    expect(unified.markdownRunbook).toContain("Unified 200-Checkpoint Agent Execution Runbook");
+    expect(unified.report.graph.nodeCount).toBe(249);
+    expect(unified.csv.trim().split("\n")).toHaveLength(233);
+    expect(unified.markdownRunbook).toContain("Unified 232-Checkpoint Agent Execution Runbook");
     expect(unified.report.mobileReport.mobileParityRatio).toBe(1);
     expect(unified.report.mobileReport.checks.find((c) => c.id === "mob-cwv-ttfb")?.status).toBe("pass");
-    expect(JSON.parse(unified.requiredFindingsJson).findings).toHaveLength(200);
+    expect(JSON.parse(unified.requiredFindingsJson).findings).toHaveLength(232);
     expect(unified.requiredFindingsMd).toContain("| step | id | suite | layer | engine | status | measured value | evidence | reason | remediation |");
 
     const bq = await publicCaller.enterprise.analyzeBigQueryWarehouse({
@@ -220,7 +220,7 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
     });
     expect(enriched.parityAfterPreview.overallScore).toBeGreaterThan(enriched.parityBefore.overallScore);
     expect(enriched.unifiedGraphBefore.mobileReport.mobileParityRatio).toBe(1);
-    expect(JSON.parse(enriched.artifacts.requiredFindingsJson).findings).toHaveLength(200);
+    expect(JSON.parse(enriched.artifacts.requiredFindingsJson).findings).toHaveLength(232);
     const fallbackMarker = "classic audit report unavailable; deterministic inline fallback";
     expect(enriched.unifiedGraphBefore.rows.filter((r) => r.suite === "classic_74").some((r) => r.measured_value.includes(fallbackMarker))).toBe(false);
     expect(enriched.unifiedGraphAfterPreview.rows.filter((r) => r.suite === "classic_74").some((r) => r.measured_value.includes(fallbackMarker))).toBe(false);

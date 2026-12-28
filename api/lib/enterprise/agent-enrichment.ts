@@ -998,6 +998,7 @@ export function enrichSiteForAgents(
     ttfbMs: input.ttfbMs,
     mobileHtml: input.mobileHtml,
     mobileTtfbMs: input.mobileTtfbMs,
+    geoPromptRuns: input.geoPromptRuns,
   });
 
   const unifiedGraphAfterPreview = buildUnifiedCheckpointGraph({
@@ -1013,6 +1014,7 @@ export function enrichSiteForAgents(
     ttfbMs: input.ttfbMs,
     mobileHtml: enrichedHtmlPreview,
     mobileTtfbMs: input.mobileTtfbMs,
+    geoPromptRuns: input.geoPromptRuns,
   });
 
   const cleanContentMd = cleanMarkdownExtracted.fullMarkdown;

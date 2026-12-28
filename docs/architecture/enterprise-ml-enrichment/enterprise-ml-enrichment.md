@@ -1,6 +1,6 @@
 # Subsystem Contract: Enterprise Parity (BigQuery + Semrush + Ahrefs), Deterministic ML & Agent Backend Enrichment
 
-- **Status:** IMPLEMENTED (Slices 1–4 + OpenSEO C0–C4 closure + 5th Vercel/Cloud Edge parity pillar [53 parity checks] + Unified 160-Checkpoint 177-Node DAG + Deterministic HTML-to-Clean-Markdown Extractor complete locally on 2026-12-23; routed to independent lead review & `qoder-cli` final gate per owner 1A with push held)
+- **Status:** IMPLEMENTED (Slices 1–4 + OpenSEO C0–C4 closure + 5th Vercel/Cloud Edge parity pillar [53 parity checks] + unified checkpoint DAG complete locally on 2026-12-23 and extended on 2026-12-27 to 232 checkpoints / 249 graph nodes by 7 layer-integrity + 25 GEO-prompt checks; routed to independent lead review & `qoder-cli` final gate per owner 1A with push held)
 - **Upstream:** `docs/plans/2026-10-23-web-ag-dominance-platform-contract.md`, `docs/architecture/agent-readiness/agent-readiness-layer.md`, `docs/architecture/multi-site-crawler/multi-site-crawler.md`, `agents/shared/doctrine/2026-12-21-DETERMINISTIC-ML-POLICY.md`
 - **Downstream consumers:** tRPC `enterprise` & `seoAudit` routers, Hono `aeoRouter`, local Node CLI (`scripts/enrich-site.ts`), React 19 Workbench UI (`src/sections/TitanEngineMatrix.tsx`, `src/sections/titan/*`), and autonomous fleet coding agents.
 - **Constraint of record:** 100% self-owned, zero paid external APIs, zero new runtime npm dependencies, zero database schema migrations.
@@ -51,7 +51,7 @@
 ## 4. Boundary Schemas & Data Contracts
 
 ### Inputs
-- `EnterpriseParityInput`: `{ url: string; html: string; headers?: Record<string, string>; robotsTxt?: string; sitemapXml?: string; llmsTxt?: string; llmsFullTxt?: string; apiCatalog?: WellKnownFetch | null; agentsJson?: WellKnownFetch | null; agentCardJson?: WellKnownFetch | null; markdownNegotiation?: { supported: boolean; body?: string; varyAccept?: boolean }; crawledPages?: CrawledPageInput[]; gscRows?: GscUrlImpressionRow[]; cruxMetrics?: CruxOriginMetrics; aiReferrals?: AiReferralRecord[]; mlMode?: "off" | "shadow" | "live" }`
+- `EnterpriseParityInput`: `{ url: string; html: string; headers?: Record<string, string>; robotsTxt?: string; sitemapXml?: string; llmsTxt?: string; llmsFullTxt?: string; apiCatalog?: WellKnownFetch | null; agentsJson?: WellKnownFetch | null; agentCardJson?: WellKnownFetch | null; markdownNegotiation?: { supported: boolean; body?: string; varyAccept?: boolean }; crawledPages?: CrawledPageInput[]; gscRows?: GscUrlImpressionRow[]; cruxMetrics?: CruxOriginMetrics; aiReferrals?: AiReferralRecord[]; geoPromptRuns?: GeoPromptRunInput[]; mlMode?: "off" | "shadow" | "live" }`
 - `AgentEnrichmentInput`: `EnterpriseParityInput & { brandNameOverride?: string; targetLocalContextTokens?: 4096 | 8192 | 32768 }`
 
 ### Outputs

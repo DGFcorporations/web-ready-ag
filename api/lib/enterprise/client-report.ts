@@ -340,6 +340,7 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
       <div class="label">WebReady-AG Unified ${escHtml(g.totalCheckpoints)}-Point Inspection</div>
       <h1 style="margin:4px 0 6px;font-size:22px">${escHtml(g.url)}</h1>
       <div class="sub">Generated ${escHtml(generatedAt)} · Archetype: ${escHtml(pkg.archetype.activeArchetype)} · ${passCount} pass / ${warnCount} warn / ${failCount} fail / ${naCount} n/a</div>
+      <div class="sub">Half-point scoring: pass 1.0 · warn 0.5 · fail 0.0, normalized across applicable checkpoints to a /100 grade.</div>
       <div class="no-print" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px">
         <button class="btn active" onclick="window.print()">Print / Save PDF</button>
       </div>

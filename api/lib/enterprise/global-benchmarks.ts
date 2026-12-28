@@ -1,25 +1,28 @@
 /*
- * Global AI-Ready Benchmark Baselines — Measured via plain public HTTP GETs.
+ * Global AI-Ready Benchmark Baselines — measured via plain public HTTP GETs.
  * ZERO paid/external APIs. No BigQuery, Semrush, Ahrefs, or Vercel API keys.
  *
- * Fetch window: 2026-12-23T12:48:39Z – 2026-12-23T12:48:43Z.
  * Selection methodology:
- *   Anchor: Cleveland Clinic (my.clevelandclinic.org) — requested 100-pt reference.
- *   Top 3 global AI-ready sites selected by measured live readiness:
- *     1. Cloudflare (www.cloudflare.com) — live llms.txt (17,173 B), HTTP/3, Brotli,
- *        HSTS preload, CSP, sitemap 200, 3 JSON-LD blocks, mobile parity 1.000.
- *     2. Vercel (vercel.com) — live llms.txt (15,689 B), Brotli, HSTS preload, CSP,
- *        3 JSON-LD blocks, 1 H1, mobile parity 1.000, total 211 ms.
- *     3. Stripe (stripe.com) — live llms.txt (69,815 B), gzip, HSTS preload, CSP,
- *        1 JSON-LD block, mobile parity 1.000, mobile TTFB 46 ms.
- *   Excluded candidate (honestly recorded):
- *     - Mayo Clinic (www.mayoclinic.org) — llms.txt returned HTTP 404, no HSTS,
- *       slower TTFB (327 ms / total 460 ms).
- *   Overall, layer, and engine baselines: re-measured 2026-12-24T02:20:43Z with the same
- *   deterministic unified checkpoint pipeline (self-excluding derived bench-* rows),
- *   3-sample median TTFB, mobile-UA retry, desktop + mobile UA HTML, response headers,
- *   robots/sitemap/llms probes, classic audit, Titan audit, and zero paid APIs
- *   (reproduce with `npx tsx scripts/measure-global-benchmarks.ts`).
+ *   Anchor: Cleveland Clinic (my.clevelandclinic.org) — owner-requested 100-point reference.
+ *   Top 3 global AI-ready sites retained from the original measured selection:
+ *     1. Cloudflare (www.cloudflare.com)
+ *     2. Vercel (vercel.com)
+ *     3. Stripe (stripe.com)
+ *   Excluded candidate (honestly recorded): Mayo Clinic (www.mayoclinic.org), whose
+ *   original live measurement returned /llms.txt HTTP 404, no HSTS, and slower TTFB.
+ *
+ * Current pinned transport features, overall scores, layer rollups, and engine rollups
+ * were re-measured at 2026-12-27T23:39:15.839Z through the exact current
+ * 232-checkpoint half-point unified pipeline (self-excluding derived bench-* rows),
+ * with 3-sample median TTFB, mobile-UA retry, desktop + mobile UA HTML, response headers,
+ * robots/sitemap/llms probes, classic audit, Titan audit, and zero paid APIs.
+ * Reproduce the score fixture with `npx tsx scripts/measure-global-benchmarks.ts`.
+ *
+ * Measurement boundary: the SSRF-safe scanner does not send an explicit browser
+ * `Accept-Encoding` negotiation header and bounds HTML reads at 1 MiB. Therefore
+ * `contentEncoding` records the response to this scanner (not a claim about full
+ * browser compression support), and very large `htmlBytes` values can be bounded
+ * scanner byte counts rather than complete document sizes.
  */
 
 export interface GlobalBenchmarkSite {
@@ -100,7 +103,7 @@ export interface BenchmarkDeltaRow {
   ttfbDeltaMs: number | null;
 }
 
-export const GLOBAL_BENCHMARKS_FETCHED_AT = "2026-12-25T19:12:09.499Z";
+export const GLOBAL_BENCHMARKS_FETCHED_AT = "2026-12-27T23:39:15.839Z";
 
 export const GLOBAL_BENCHMARK_EXCLUDED = [
   {
@@ -124,17 +127,17 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     name: "Cleveland Clinic",
     url: "https://my.clevelandclinic.org/",
     role: "anchor",
-    fetchedAt: "2026-12-25T19:12:09.499Z",
+    fetchedAt: "2026-12-27T23:39:15.839Z",
     httpStatus: 200,
-    ttfbMs: 193,
-    totalMs: 296,
-    htmlBytes: 304658,
+    ttfbMs: 210,
+    totalMs: 987,
+    htmlBytes: 304097,
     mobileStatus: 200,
-    mobileTtfbMs: 308,
-    mobileBytes: 304097,
+    mobileTtfbMs: 556,
+    mobileBytes: 304658,
     mobileParityRatio: 0.998,
     server: "cloudflare",
-    contentEncoding: "br",
+    contentEncoding: "none",
     http3: true,
     hsts: true,
     csp: false,
@@ -154,37 +157,37 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     llmsStatus: 200,
     llmsBytes: 3242,
     blocksAllAi: false,
-    overallScore: 77,
-    layerScoresMeasuredAt: "2026-12-25T19:12:09.499Z",
+    overallScore: 76,
+    layerScoresMeasuredAt: "2026-12-27T23:39:15.839Z",
     layerScores: [
       { layerId: 1, score: 82 },
-      { layerId: 2, score: 74 },
+      { layerId: 2, score: 72 },
       { layerId: 3, score: 89 },
-      { layerId: 4, score: 72 },
-      { layerId: 5, score: 66 },
-      { layerId: 6, score: 67 },
-      { layerId: 7, score: 76 },
+      { layerId: 4, score: 70 },
+      { layerId: 5, score: 65 },
+      { layerId: 6, score: 65 },
+      { layerId: 7, score: 75 },
     ],
-    engineScores: { seo: 85, aeo: 66, geo: 64, aio: 75 },
+    engineScores: { seo: 84, aeo: 65, geo: 64, aio: 74 },
     selectionReason:
-      "Requested anchor benchmark: HTTP/3 + Brotli + HSTS preload, live /llms.txt (3,242 B), sitemap.xml 200, 1 H1, warm TTFB 193 ms, mobile parity 0.998.",
+      "Requested anchor benchmark re-measured through the 232-checkpoint half-point pipeline: live /llms.txt (3,242 B), sitemap.xml 200, 1 H1, warm TTFB 210 ms, mobile parity 0.998.",
   },
   {
     id: "cloudflare",
     name: "Cloudflare",
     url: "https://www.cloudflare.com/",
     role: "top3_global",
-    fetchedAt: "2026-12-25T19:12:09.499Z",
+    fetchedAt: "2026-12-27T23:39:15.839Z",
     httpStatus: 200,
-    ttfbMs: 188,
-    totalMs: 316,
-    htmlBytes: 1374958,
+    ttfbMs: 196,
+    totalMs: 667,
+    htmlBytes: 1048576,
     mobileStatus: 200,
-    mobileTtfbMs: 214,
-    mobileBytes: 1374958,
+    mobileTtfbMs: 255,
+    mobileBytes: 1048576,
     mobileParityRatio: 1.0,
     server: "cloudflare",
-    contentEncoding: "br",
+    contentEncoding: "none",
     http3: true,
     hsts: true,
     csp: true,
@@ -195,7 +198,7 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     mobHasViewport: true,
     hasOg: true,
     hasLang: true,
-    h1Count: 2,
+    h1Count: 1,
     jsonLdCount: 3,
     robotsOk: true,
     hasSitemapInRobots: true,
@@ -204,37 +207,37 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     llmsStatus: 200,
     llmsBytes: 17173,
     blocksAllAi: false,
-    overallScore: 80,
-    layerScoresMeasuredAt: "2026-12-25T19:12:09.499Z",
+    overallScore: 79,
+    layerScoresMeasuredAt: "2026-12-27T23:39:15.839Z",
     layerScores: [
       { layerId: 1, score: 89 },
-      { layerId: 2, score: 69 },
+      { layerId: 2, score: 66 },
       { layerId: 3, score: 93 },
-      { layerId: 4, score: 65 },
+      { layerId: 4, score: 64 },
       { layerId: 5, score: 69 },
-      { layerId: 6, score: 63 },
+      { layerId: 6, score: 62 },
       { layerId: 7, score: 84 },
     ],
-    engineScores: { seo: 87, aeo: 66, geo: 68, aio: 84 },
+    engineScores: { seo: 86, aeo: 66, geo: 68, aio: 82 },
     selectionReason:
-      "Top global #1: HTTP/3 + Brotli + HSTS + CSP, live /llms.txt (17,173 B), 3 JSON-LD blocks, sitemap.xml 200, warm TTFB 188 ms, mobile parity 1.000.",
+      "Top global #1 re-measured through the 232-checkpoint half-point pipeline: HTTP/3 + HSTS + CSP, live /llms.txt (17,173 B), 3 JSON-LD blocks, sitemap.xml 200, warm TTFB 196 ms, mobile parity 1.000.",
   },
   {
     id: "vercel",
     name: "Vercel",
     url: "https://vercel.com/",
     role: "top3_global",
-    fetchedAt: "2026-12-25T19:12:09.499Z",
+    fetchedAt: "2026-12-27T23:39:15.839Z",
     httpStatus: 200,
-    ttfbMs: 202,
-    totalMs: 211,
-    htmlBytes: 622027,
+    ttfbMs: 204,
+    totalMs: 570,
+    htmlBytes: 622145,
     mobileStatus: 200,
-    mobileTtfbMs: 186,
-    mobileBytes: 622027,
+    mobileTtfbMs: 198,
+    mobileBytes: 622145,
     mobileParityRatio: 1.0,
     server: "Vercel",
-    contentEncoding: "br",
+    contentEncoding: "none",
     http3: false,
     hsts: true,
     csp: true,
@@ -249,42 +252,42 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     jsonLdCount: 3,
     robotsOk: true,
     hasSitemapInRobots: true,
-    sitemapOk: false,
+    sitemapOk: true,
     hasLlmsTxt: true,
     llmsStatus: 200,
     llmsBytes: 15689,
     blocksAllAi: false,
-    overallScore: 76,
-    layerScoresMeasuredAt: "2026-12-25T19:12:09.499Z",
+    overallScore: 75,
+    layerScoresMeasuredAt: "2026-12-27T23:39:15.839Z",
     layerScores: [
       { layerId: 1, score: 83 },
-      { layerId: 2, score: 67 },
+      { layerId: 2, score: 65 },
       { layerId: 3, score: 93 },
-      { layerId: 4, score: 59 },
+      { layerId: 4, score: 58 },
       { layerId: 5, score: 69 },
-      { layerId: 6, score: 63 },
-      { layerId: 7, score: 77 },
+      { layerId: 6, score: 62 },
+      { layerId: 7, score: 76 },
     ],
-    engineScores: { seo: 83, aeo: 67, geo: 67, aio: 77 },
+    engineScores: { seo: 81, aeo: 67, geo: 67, aio: 76 },
     selectionReason:
-      "Top global #2: fastest mobile TTFB (186 ms), Brotli + HSTS + CSP, live /llms.txt (15,689 B), 3 JSON-LD blocks, 1 H1, mobile parity 1.000.",
+      "Top global #2 re-measured through the 232-checkpoint half-point pipeline: HSTS + CSP, live /llms.txt (15,689 B), 3 JSON-LD blocks, 1 H1, warm TTFB 204 ms, mobile parity 1.000.",
   },
   {
     id: "stripe",
     name: "Stripe",
     url: "https://stripe.com/",
     role: "top3_global",
-    fetchedAt: "2026-12-25T19:12:09.499Z",
+    fetchedAt: "2026-12-27T23:39:15.839Z",
     httpStatus: 200,
     ttfbMs: 173,
-    totalMs: 264,
-    htmlBytes: 450730,
+    totalMs: 355,
+    htmlBytes: 450901,
     mobileStatus: 200,
-    mobileTtfbMs: 202,
+    mobileTtfbMs: 185,
     mobileBytes: 450738,
     mobileParityRatio: 1.0,
     server: "nginx",
-    contentEncoding: "gzip",
+    contentEncoding: "none",
     http3: false,
     hsts: true,
     csp: true,
@@ -304,20 +307,20 @@ export const GLOBAL_BENCHMARK_SITES: readonly GlobalBenchmarkSite[] = [
     llmsStatus: 200,
     llmsBytes: 69815,
     blocksAllAi: false,
-    overallScore: 78,
-    layerScoresMeasuredAt: "2026-12-25T19:12:09.499Z",
+    overallScore: 77,
+    layerScoresMeasuredAt: "2026-12-27T23:39:15.839Z",
     layerScores: [
       { layerId: 1, score: 86 },
-      { layerId: 2, score: 68 },
+      { layerId: 2, score: 66 },
       { layerId: 3, score: 90 },
-      { layerId: 4, score: 69 },
-      { layerId: 5, score: 69 },
-      { layerId: 6, score: 63 },
+      { layerId: 4, score: 67 },
+      { layerId: 5, score: 68 },
+      { layerId: 6, score: 62 },
       { layerId: 7, score: 77 },
     ],
-    engineScores: { seo: 84, aeo: 68, geo: 70, aio: 77 },
+    engineScores: { seo: 83, aeo: 68, geo: 69, aio: 76 },
     selectionReason:
-      "Top global #3: largest live /llms.txt (69,815 B), fastest desktop warm TTFB (173 ms), mobile TTFB 202 ms, HSTS + CSP, gzip, mobile parity 1.000.",
+      "Top global #3 re-measured through the 232-checkpoint half-point pipeline: large live /llms.txt (69,815 B), HSTS + CSP, warm TTFB 173 ms, mobile TTFB 185 ms, mobile parity 1.000.",
   },
 ];
 

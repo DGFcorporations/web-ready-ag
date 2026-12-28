@@ -48,7 +48,7 @@ function parseFindings(json: string): RequiredFindingsReport {
 }
 
 describe("deterministic required findings contract", () => {
-  it("emits all 200 rows in fixed order with byte-identical JSON and Markdown for identical inputs", () => {
+  it("emits all 232 rows in fixed order with byte-identical JSON and Markdown for identical inputs", () => {
     const pkg1 = enrichSiteForAgents({ ...INPUT });
     const pkg2 = enrichSiteForAgents({ ...INPUT });
 
@@ -59,10 +59,16 @@ describe("deterministic required findings contract", () => {
     const parsed = parseFindings(pkg1.artifacts.requiredFindingsJson);
     expect(parsed.schema_version).toBe("wra-required-findings/v1");
     expect(parsed.execution_contract.version).toBe("wra-agent-execution-contract/v1");
-    expect(parsed.execution_contract.total_required_checkpoints).toBe(200);
-    expect(parsed.execution_contract.ordered_checkpoint_ids).toHaveLength(200);
-    expect(parsed.findings).toHaveLength(200);
-    expect(parsed.findings.map((f) => f.step)).toEqual(Array.from({ length: 200 }, (_, i) => i + 1));
+    expect(parsed.execution_contract.deterministic_flow).toContain(
+      "07_evaluate_layer_integrity_7_from_base_evidence_rollups",
+    );
+    expect(parsed.execution_contract.deterministic_flow).toContain(
+      "08_evaluate_geo_prompt_25_from_supplied_measurements_without_fabrication",
+    );
+    expect(parsed.execution_contract.total_required_checkpoints).toBe(232);
+    expect(parsed.execution_contract.ordered_checkpoint_ids).toHaveLength(232);
+    expect(parsed.findings).toHaveLength(232);
+    expect(parsed.findings.map((f) => f.step)).toEqual(Array.from({ length: 232 }, (_, i) => i + 1));
     expect(parsed.score_display).toBe(`${pkg1.unifiedGraphBefore.overallScore}/100 (${pkg1.unifiedGraphBefore.grade})`);
     expect(parsed.integration_hooks.google_search_console).toBeNull();
     expect(parsed.integration_hooks.bing_webmaster_tools).toBeNull();
