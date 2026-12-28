@@ -974,6 +974,7 @@ export function enrichSiteForAgents(
       body: agentCardJson,
       truncated: false,
     },
+    botProbes: input.botProbes,
     mlMode: input.mlMode ?? "shadow",
   });
 

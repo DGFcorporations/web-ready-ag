@@ -239,7 +239,153 @@ export function injectMeta(html: string, meta: PageMeta): string {
 
 const BASE_URL = "https://web-ready.ag";
 
-const STATIC_ROUTES: Record<string, { title: string; description: string; wikidataUri: string }> = {
+interface StaticRouteConfig {
+  title: string;
+  description: string;
+  wikidataUri: string;
+  faq?: FanOutQuestion[];
+}
+
+const STATIC_ROUTE_FAQ: Record<string, FanOutQuestion[]> = {
+  "/": [
+    {
+      pillar: "Overview",
+      question: "What does WEB-READY/AG do for a website?",
+      answer:
+        "WEB-READY/AG turns an ordinary website into an Agent-Grade property. It combines server-rendered structured data, answer-engine endpoints, clean Markdown negotiation, and a deterministic multi-engine audit platform built for Google, Perplexity, OpenAI Search, and Claude. The work targets businesses that need measurable visibility across search and AI answer engines.",
+    },
+    {
+      pillar: "Audit Engine",
+      question: "How many checkpoints does the WebReady-AG audit engine use?",
+      answer:
+        "The unified audit graph contains 232 deterministic checkpoints. The 200 base evidence checkpoints cover classic SEO, the Titan seven-layer standard, enterprise parity, mobile inspection, and AI benchmarks, plus seven layer-integrity gates and 25 GEO buyer-prompt checkpoints. Every applicable checkpoint uses half-point scoring across SEO, AEO, GEO, and AIO.",
+    },
+    {
+      pillar: "Retrieval Engines",
+      question: "Which search and AI engines does WebReady-AG target?",
+      answer:
+        "WEB-READY/AG targets Google Search and AI Overviews, Bing and Copilot, Perplexity, OpenAI ChatGPT Search, Brave Search, Claude, and other answer engines that read HTML, llms.txt, and machine-readable JSON-LD entity graphs. The platform separates live retrieval bots from model training crawlers and allows both tiers by default.",
+    },
+    {
+      pillar: "Machine Artifacts",
+      question: "What machine-readable files does WebReady-AG publish?",
+      answer:
+        "The platform publishes llms.txt, llms-full.txt, llms-chunks.jsonl, ai.txt, a segmented sitemap index, an agent discovery card, an API catalog, and a connected JSON-LD entity graph. The files let crawlers, AI agents, and local language models read verified facts without executing JavaScript.",
+    },
+    {
+      pillar: "Cost & Evidence",
+      question: "Does WebReady-AG depend on paid third-party APIs?",
+      answer:
+        "No. The audit and enrichment pipeline runs local deterministic checks with plain public HTTP requests. The pipeline does not require paid Semrush, Ahrefs, BigQuery, or Vercel API keys. Data that was not measured is reported as not applicable instead of being filled with guesses or fabricated scores.",
+    },
+  ],
+  "/services": [
+    {
+      pillar: "Services",
+      question: "What services does WEB-READY/AG provide?",
+      answer:
+        "WEB-READY/AG provides voice AI agents, outreach automation, CRM automation, review generation, AI assistants, and seven-layer SEO, AEO, GEO, and AIO engineering. The firm serves Florida service businesses that want leads answered quickly, follow-up automated, and web content readable by both search engines and AI answer engines.",
+    },
+    {
+      pillar: "Method",
+      question: "How does the seven-layer Web AG standard work?",
+      answer:
+        "The seven-layer standard moves from edge speed and bot allowlists through entity graph structure, programmatic link mesh, data and citations, top-of-DOM answers and llms.txt, omnichannel consensus, and finally sentinel, security, and analytics. Each layer maps to measurable checkpoints and a deterministic remediation order for agents.",
+    },
+    {
+      pillar: "Deliverables",
+      question: "What does a WebReady-AG engagement deliver?",
+      answer:
+        "An engagement delivers a scored audit report, required-findings checklist, PDF and HTML reports, per-site SQL, an enriched entity graph, llms.txt, llms-full.txt, llms-chunks.jsonl, an agent card, an API catalog, robots guidance, and a prioritized fix list. Every artifact is generated locally from measured evidence.",
+    },
+    {
+      pillar: "Markets",
+      question: "Which businesses does WEB-READY/AG serve?",
+      answer:
+        "WEB-READY/AG serves service businesses across Florida, including Miami, Tampa, Orlando, Jacksonville, Naples, and Fort Lauderdale. The work is designed for teams that depend on local search, phone calls, booked appointments, and clear service pages that answer buyer questions directly.",
+    },
+  ],
+  "/pricing": [
+    {
+      pillar: "Plans",
+      question: "How is WEB-READY/AG pricing structured?",
+      answer:
+        "Published plans are Starter at 397 dollars per month, Professional at 897 dollars per month, and Enterprise at 1,897 dollars per month. Every plan includes setup, training, and 30 days of support. Customers should confirm current plan details and feature lists on this page before purchase.",
+    },
+    {
+      pillar: "Inclusions",
+      question: "What is included in every plan?",
+      answer:
+        "Every plan includes full setup, team training, and 30 days of support after launch. Plans differ by the number of voice agents, included minutes, CRM depth, outreach and review automation, local SEO coverage, workflow customization, account management, and API access. The goal is a clear flat monthly rate instead of hourly billing.",
+    },
+    {
+      pillar: "Enterprise",
+      question: "Can multi-location businesses use WEB-READY/AG?",
+      answer:
+        "Yes. The Enterprise plan covers multi-location SEO, unlimited voice agents and minutes, a full CRM suite, a custom workflow builder, a dedicated account manager, priority support, and API access. Multi-location businesses should confirm location count and integration needs during scoping before deployment.",
+    },
+    {
+      pillar: "Timeline",
+      question: "How fast can a system be deployed?",
+      answer:
+        "WEB-READY/AG states that standard systems can be deployed in under one week. Actual timing depends on how quickly the business supplies phone numbers, service details, CRM access, and approval for live call handling and outbound messages. A free strategy call can confirm scope.",
+    },
+  ],
+  "/locations": [
+    {
+      pillar: "Service Area",
+      question: "Which Florida markets does WEB-READY/AG serve?",
+      answer:
+        "WEB-READY/AG serves Florida service businesses with a published focus on Miami, Tampa, Orlando, Jacksonville, Naples, and Fort Lauderdale. Each market receives a dedicated location page so the business can describe local services, service areas, contact details, and nearby customer questions clearly.",
+    },
+    {
+      pillar: "Geo Matrix",
+      question: "What is a geo matrix page?",
+      answer:
+        "A geo matrix page is a location-specific page built for a city and state. The page pairs a clear local summary with LocalBusiness structured data, a verified place identifier when one exists, service descriptions, and questions that local buyers ask. The goal is useful local detail without duplicate city spam.",
+    },
+    {
+      pillar: "Local Search",
+      question: "How does local search visibility work?",
+      answer:
+        "Local visibility depends on consistent business name, address, and phone details, clear service pages, accurate LocalBusiness structured data, local citations, fast mobile pages, and direct answers to common customer questions. WebReady-AG checks these signals and turns missing items into ordered fixes.",
+    },
+    {
+      pillar: "Multi-Location",
+      question: "Can WEB-READY/AG support multi-location SEO?",
+      answer:
+        "Yes. WebReady-AG can structure one organization with separate location pages, local structured data, service-area definitions, and shared entity identifiers. The structure helps search engines and AI answer systems understand which office or service area should answer each local query. The audit report shows gaps per location.",
+    },
+  ],
+  "/blog": [
+    {
+      pillar: "Topics",
+      question: "What topics does the WebReady-AG blog cover?",
+      answer:
+        "The WebReady-AG blog covers Google AI Overviews, Perplexity Sonar, OpenAI Search, Brave Search, Claude, structured data, answer engine optimization, generative engine optimization, technical SEO, and the enterprise four-layer methodology used in the audit platform. Articles focus on practical checks and implementation steps.",
+    },
+    {
+      pillar: "AEO",
+      question: "What is answer engine optimization?",
+      answer:
+        "Answer engine optimization prepares a page so it can be quoted as a direct answer. The page uses clear question headings, concise factual answers, connected structured data, citations, and server-rendered text that crawlers can read without relying on client-side JavaScript. WebReady-AG tests these elements in every audit.",
+    },
+    {
+      pillar: "GEO",
+      question: "What is generative engine optimization?",
+      answer:
+        "Generative engine optimization measures whether AI answer engines mention a brand and cite its pages. The audit tracks buyer prompts across multiple engines, separates favorable from unfavorable mentions, and checks whether the page provides enough evidence for a model to quote. Unmeasured prompts stay marked not applicable.",
+    },
+    {
+      pillar: "AIO",
+      question: "What is AI optimization for websites?",
+      answer:
+        "AI optimization for websites ensures retrieval crawlers and AI agents can access, parse, and use site content. The discipline covers crawler permissions, llms.txt files, clean Markdown, stable entity identifiers, and API or agent discovery endpoints. WebReady-AG treats these as measurable infrastructure, not one-time setup tasks.",
+    },
+  ],
+};
+
+const STATIC_ROUTES: Record<string, StaticRouteConfig> = {
   "/": {
     title: "WEB-READY/AG | 7-Layer AI & Search Dominance Platform",
     description:
@@ -299,6 +445,7 @@ export async function resolveRouteMeta(pathname: string): Promise<PageMeta | nul
       wikidataUri: r.wikidataUri,
       dateModified: lastUpdated,
     });
+    const routeFaq = STATIC_ROUTE_FAQ[pathname] ?? [];
     const fanOutQuestions: FanOutQuestion[] = compareSpec
       ? [
           {
@@ -307,13 +454,15 @@ export async function resolveRouteMeta(pathname: string): Promise<PageMeta | nul
             answer: compareSpec.answerCapsule,
           },
         ]
-      : [
-          {
-            pillar: "Overview & Architecture",
-            question: `What is ${r.title.split("|")[0].trim()} and how does it work?`,
-            answer: r.description,
-          },
-        ];
+      : routeFaq.length > 0
+        ? routeFaq
+        : [
+            {
+              pillar: "Overview & Architecture",
+              question: `What is ${r.title.split("|")[0].trim()} and how does it work?`,
+              answer: r.description,
+            },
+          ];
     const faqNode = buildFaqPageJsonLd(
       fanOutQuestions.map((q) => ({ question: q.question, answer: q.answer })),
       canonical,

@@ -12,14 +12,18 @@ import {
 } from "./json-ld";
 
 describe("JSON-LD generators (Titan-Upgraded)", () => {
-  it("buildOrganizationJsonLd returns valid Organization schema with Wikidata Q-ID sameAs", () => {
+  it("buildOrganizationJsonLd keeps sameAs for real profiles and topic Q-IDs in knowsAbout", () => {
     const result = buildOrganizationJsonLd();
     expect(result["@context"]).toBe("https://schema.org");
     expect(result["@type"]).toBe("Organization");
     expect(result["@id"]).toBe("https://web-ready.ag/#organization");
     expect(result.name).toBe("WEB-READY/AG");
     expect(result.url).toBe("https://web-ready.ag");
-    expect(result.sameAs).toContain(WIKIDATA_ENTITIES.searchEngineOptimization);
+    expect(result.sameAs).not.toContain(WIKIDATA_ENTITIES.searchEngineOptimization);
+    expect(result.sameAs).toContain("https://github.com/DGFcorporations");
+    expect(result.knowsAbout.map((k) => k.sameAs)).toContain(
+      WIKIDATA_ENTITIES.searchEngineOptimization,
+    );
     expect(result.areaServed.sameAs).toBe(WIKIDATA_ENTITIES.florida);
   });
 
@@ -114,6 +118,7 @@ describe("JSON-LD generators (Titan-Upgraded)", () => {
     expect(result.sameAs).toContain("wikidata.org/entity/Q");
     expect(result.mainEntity).toContain("wikidata.org/entity/Q");
     expect(result.citation.length).toBeGreaterThan(0);
+    expect(result.speakable["@type"]).toBe("SpeakableSpecification");
   });
 
   it("buildUnifiedGraphJsonLd wraps schema nodes into a single @graph without duplicate @context", () => {

@@ -771,9 +771,18 @@ export async function probeAiBotAccess(
       });
       const classified = classifyBotUserAgent(item.ua);
       const wafBlocked = res.status === 403 || res.status === 429 || res.status === 503;
+      // Only match real challenge-page markers. A bare "captcha" substring also appears in
+      // feature flags and normal application markup (for example, GitHub's "octocaptcha").
+      const challengeTitleDetected =
+        /<title\b[^>]*>\s*(?:just a moment|attention required|access denied|403 forbidden|security check|captcha|checking your browser)/i.test(
+          res.text,
+        );
+      const challengeMarkerDetected =
+        /cf-browser-verification|cf-chl-|challenge-platform|cdn-cgi\/challenge|verify (?:that )?you are human|enable javascript and cookies to continue/i.test(
+          res.text,
+        );
       const challengeDetected =
-        wafBlocked ||
-        /cf-browser-verification|captcha|access denied|attention required/i.test(res.text);
+        wafBlocked || challengeTitleDetected || challengeMarkerDetected;
       return {
         bot: item.bot,
         category: classified.category,

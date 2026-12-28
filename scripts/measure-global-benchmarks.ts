@@ -1,6 +1,6 @@
 import { enrichSiteForAgents, GLOBAL_BENCHMARK_SITES } from "../api/lib/enterprise";
 import { auditHtmlOffline } from "../api/lib/seo-audit";
-import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, safeFetchText } from "../api/lib/url-guard";
+import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, probeAiBotAccess, safeFetchText } from "../api/lib/url-guard";
 
 function median(values: number[]): number | undefined {
   if (values.length === 0) return undefined;
@@ -34,10 +34,11 @@ async function measure(id: string, url: string) {
   ]);
   const finalUrl = pageRes.finalUrl || url;
   const origin = new URL(finalUrl).origin;
-  const [robotsRes, sitemapRes, llmsRes] = await Promise.all([
+  const [robotsRes, sitemapRes, llmsRes, botProbes] = await Promise.all([
     safeFetchText(`${origin}/robots.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
     safeFetchText(`${origin}/sitemap.xml`, { maxBytes: MAX_ROBOTS_BYTES * 2 }),
     safeFetchText(`${origin}/llms.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
+    probeAiBotAccess(finalUrl),
   ]);
   // Measure warm edge TTFB sequentially (3 lightweight probes) matching enrich-site.ts.
   const warmSamples: number[] = [];
@@ -78,6 +79,7 @@ async function measure(id: string, url: string) {
     ttfbMs: medianTtfbMs,
     mobileHtml: mobileRes.ok ? mobileRes.text : undefined,
     mobileTtfbMs: mobileRes.status === null ? undefined : mobileRes.ttfbMs,
+    botProbes,
     classicReport,
   });
   const graph = pkg.unifiedGraphBefore;

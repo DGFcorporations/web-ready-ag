@@ -114,12 +114,18 @@ describe("injectMeta (Titan-Upgraded)", () => {
 });
 
 describe("resolveRouteMeta", () => {
-  it("returns home page meta for / with WebPage definition headline", async () => {
+  it("returns home page meta for / with WebPage definition headline and rich prerendered FAQ", async () => {
     const meta = await resolveRouteMeta("/");
     expect(meta).not.toBeNull();
     expect(meta!.canonical).toBe("https://web-ready.ag/");
     expect(meta!.title).toContain("WEB-READY/AG");
     expect(meta!.jsonLd?.some((n) => (n as Record<string, unknown>)["@type"] === "WebPage")).toBe(true);
+    expect(meta!.fanOutQuestions?.length).toBeGreaterThanOrEqual(4);
+    const words = meta!.fanOutQuestions!.reduce(
+      (n, q) => n + q.answer.trim().split(/\s+/).length,
+      0,
+    );
+    expect(words).toBeGreaterThanOrEqual(200);
   });
 
   it("returns location meta for /locations/:slug with Wikidata Q-ID and infobox", async () => {

@@ -68,6 +68,18 @@ describe("Component 1B Integration: CWV Budgets, Redirect Chains, Bot Probes & A
     expect(oaiProbe?.category).toBe("search_retrieval");
   });
 
+  it("does not flag a normal 200 page as a WAF challenge when its markup mentions a captcha feature flag", async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        '<!doctype html><html><head><title>GitHub</title></head><body><script>const flags=["octocaptcha_origin_optimization"];</script></body></html>',
+        { status: 200 },
+      );
+    const probes = await probeAiBotAccess("https://github.example.com/", { fetchImpl: mockFetch });
+    expect(probes.every((p) => p.status === 200 && !p.wafBlocked && !p.challengeDetected && p.ok)).toBe(
+      true,
+    );
+  });
+
   it("synthesizes Titan layer artifacts that pass enterpriseAudit with Person E-E-A-T, connected @graph, and separated training+retrieval allow policy", () => {
     const person = buildPersonJsonLd({ name: "Josh Chandler" });
     const faq = buildFaqPageJsonLd(

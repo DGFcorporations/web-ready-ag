@@ -27,7 +27,7 @@ import {
 } from "./deterministic-ml";
 import { validateJsonLdKnowledgeGraph } from "./json-ld-graph-validator";
 import { extractCleanMarkdown, type CleanMarkdownResult } from "./markdown-extractor";
-import type { GeoPromptRunInput, WellKnownFetch } from "./types";
+import type { BotHttpProbeResult, GeoPromptRunInput, WellKnownFetch } from "./types";
 
 export const ENTERPRISE_PARITY_CHECK_COUNT = 53;
 
@@ -136,6 +136,7 @@ export interface EnterpriseParityInput {
   aiReferrals?: AiReferralRecord[];
   ttfbMs?: number;
   geoPromptRuns?: GeoPromptRunInput[];
+  botProbes?: BotHttpProbeResult[];
   mlMode?: MlExecutionMode;
 }
 
@@ -1271,7 +1272,19 @@ export function runEnterpriseParitySuite(
   );
 
   // 26. agent-content-signal-policy
-  const botGov = auditBotGovernance(input.robotsTxt ?? "", []);
+  const botProbes = input.botProbes ?? [];
+  const botGov = auditBotGovernance(input.robotsTxt ?? "", botProbes);
+  const wafBlockedBots = botGov.wafBlockedBots;
+  const botPolicyStatus =
+    wafBlockedBots.length > 0
+      ? "fail"
+      : !input.robotsTxt
+        ? "warn"
+        : !botGov.allRetrievalBotsAllowed ||
+            !botGov.allTrainingBotsAllowed ||
+            !botGov.hasQueryParameterFence
+          ? "fail"
+          : "pass";
   const hasContentSignal =
     /Content-Signal\s*:/i.test(input.robotsTxt ?? "") ||
     Boolean(getHeader(input.headers, "content-signal"));
@@ -1280,19 +1293,14 @@ export function runEnterpriseParitySuite(
       id: "agent-content-signal-policy",
       pillar: "llmAgentIngestion",
       benchmarkSource: "cloud_local_llm",
-      title: "22-Bot Zero-Penalty governance & Content-Signal permissions",
-      status:
-        botGov.allRetrievalBotsAllowed && botGov.allTrainingBotsAllowed && botGov.hasQueryParameterFence
-          ? "pass"
-          : !input.robotsTxt
-            ? "warn"
-            : "fail",
+      title: "22-Bot Zero-Penalty governance, live fetch access & Content-Signal permissions",
+      status: botPolicyStatus,
       severity: "error",
       weight: 2.5,
       summary: !input.robotsTxt
         ? "No robots.txt supplied; explicit 22-bot retrieval + training Allow rules and parameter fence unverified."
-        : `Retrieval bots allowed=${botGov.allRetrievalBotsAllowed}, training bots allowed=${botGov.allTrainingBotsAllowed}, param fence=${botGov.hasQueryParameterFence}, Content-Signal=${hasContentSignal}.`,
-      remediation: "Allow all 11 search retrieval bots and 11 model training bots explicitly in robots.txt, add Content-Signal permissions, and block /*?q=* crawl traps.",
+        : `Retrieval bots allowed=${botGov.allRetrievalBotsAllowed}, training bots allowed=${botGov.allTrainingBotsAllowed}, param fence=${botGov.hasQueryParameterFence}, Content-Signal=${hasContentSignal}, WAF-blocked bot probes=${wafBlockedBots.length > 0 ? wafBlockedBots.join(", ") : botProbes.length > 0 ? "none" : "not probed"}.`,
+      remediation: "Allow all 11 search retrieval bots and 11 model training bots explicitly in robots.txt, permit their documented user agents at the CDN/WAF, add Content-Signal permissions, and block /*?q=* crawl traps.",
     }),
   );
 

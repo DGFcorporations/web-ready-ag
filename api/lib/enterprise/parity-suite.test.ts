@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildEnterpriseRobotsTxt } from "./bot-governance";
 import {
   ENTERPRISE_PARITY_CHECK_COUNT,
   computeInternalPageRank,
@@ -23,6 +24,27 @@ describe("53-Check Enterprise Parity Suite — BigQuery, Semrush, Ahrefs, Vercel
       "schemaIntegrity",
     ]);
     expect(report.cleanMarkdown.fullMarkdown).toContain("# Example");
+  });
+
+  it("fails live AI bot governance when a retrieval bot HTTP probe is blocked by WAF", () => {
+    const report = runEnterpriseParitySuite({
+      url: "https://example.com/",
+      html: "<!doctype html><html lang='en'><head><title>Example</title></head><body><main><h1>Example</h1><p>Content.</p></main></body></html>",
+      robotsTxt: buildEnterpriseRobotsTxt("https://example.com"),
+      botProbes: [
+        {
+          bot: "OAI-SearchBot",
+          category: "search_retrieval",
+          status: 403,
+          wafBlocked: true,
+          challengeDetected: true,
+          ok: false,
+        },
+      ],
+    });
+    const check = report.checks.find((c) => c.id === "agent-content-signal-policy");
+    expect(check?.status).toBe("fail");
+    expect(check?.summary).toContain("OAI-SearchBot");
   });
 
   it("computes deterministic Internal PageRank power iteration and detects equity sinks and non-indexable inlinks", () => {

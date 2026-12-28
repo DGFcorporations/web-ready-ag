@@ -179,9 +179,8 @@ export function buildOrganizationJsonLd() {
       sameAs: WIKIDATA_ENTITIES.florida,
     },
     sameAs: [
-      WIKIDATA_ENTITIES.searchEngineOptimization,
-      WIKIDATA_ENTITIES.softwareAgent,
-      WIKIDATA_ENTITIES.knowledgeGraph,
+      "https://www.linkedin.com/company/web-ready-ag",
+      "https://github.com/DGFcorporations",
     ],
     knowsAbout: [
       {
@@ -338,7 +337,7 @@ export function buildWebsiteJsonLd() {
     "@id": `${BASE_URL}/#website`,
     url: BASE_URL,
     name: "WEB-READY/AG",
-    sameAs: WIKIDATA_ENTITIES.knowledgeGraph,
+    sameAs: "https://github.com/DGFcorporations/web-ready-ag",
     publisher: {
       "@type": "Organization",
       "@id": `${BASE_URL}/#organization`,
@@ -383,6 +382,10 @@ export function buildWebPageJsonLd(input: {
       "@id": `${BASE_URL}/#organization`,
     },
     citation: input.citations || PRIMARY_AUTHORITY_CITATIONS,
+    speakable: {
+      "@type": "SpeakableSpecification",
+      cssSelector: [".ag-summary-lead", ".fanout-item p"],
+    },
     dateModified: input.dateModified || "2026-11-13",
   };
 }
@@ -415,7 +418,7 @@ export function buildPersonJsonLd(input?: {
     },
     sameAs: input?.sameAs || [
       "https://www.linkedin.com/company/web-ready-ag",
-      "https://www.wikidata.org/entity/Q180711",
+      "https://github.com/DGFcorporations",
     ],
   };
 }

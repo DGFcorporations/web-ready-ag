@@ -17,7 +17,7 @@ import { enrichSiteForAgents } from "../api/lib/enterprise/agent-enrichment";
 import { generatePerSiteSql, renderClientReportHtml } from "../api/lib/enterprise/client-report";
 import { auditHtmlOffline } from "../api/lib/seo-audit";
 import { renderPdfFromHtml } from "./pdf-export";
-import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, safeFetchText, validatePublicAuditUrl } from "../api/lib/url-guard";
+import { MAX_HTML_BYTES, MAX_ROBOTS_BYTES, probeAiBotAccess, safeFetchText, validatePublicAuditUrl } from "../api/lib/url-guard";
 
 interface CliConfig {
   url: string;
@@ -95,6 +95,7 @@ async function main() {
   let ttfbMs: number | undefined;
   let mobileHtml: string | undefined;
   let mobileTtfbMs: number | undefined;
+  let botProbes: Awaited<ReturnType<typeof probeAiBotAccess>> | undefined;
 
   if (cfg.htmlFile) {
     html = await readFile(cfg.htmlFile, "utf8");
@@ -106,12 +107,13 @@ async function main() {
     const targetUrl = validation.url.toString();
     const mobileUserAgent =
       "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 WebReadyAG-MobileAudit/1.0";
-    const [pageRes, mobilePageRes, robRes, smRes, llmsRes] = await Promise.all([
+    const [pageRes, mobilePageRes, robRes, smRes, llmsRes, botProbeRes] = await Promise.all([
       fetchWithRetry(targetUrl, { maxBytes: MAX_HTML_BYTES }),
       fetchWithRetry(targetUrl, { maxBytes: MAX_HTML_BYTES, userAgent: mobileUserAgent }),
       safeFetchText(`${validation.origin}/robots.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
       safeFetchText(`${validation.origin}/sitemap.xml`, { maxBytes: MAX_ROBOTS_BYTES * 2 }),
       safeFetchText(`${validation.origin}/llms.txt`, { maxBytes: MAX_ROBOTS_BYTES }),
+      probeAiBotAccess(targetUrl),
     ]);
     // Measure warm edge TTFB sequentially (3 lightweight probes after initial fetch)
     // so concurrent TLS/socket contention does not inflate live TTFB variance.
@@ -136,6 +138,7 @@ async function main() {
     robotsTxt = robRes.ok ? robRes.text : undefined;
     sitemapXml = smRes.ok ? smRes.text : undefined;
     llmsTxt = llmsRes.ok ? llmsRes.text : undefined;
+    botProbes = botProbeRes;
   }
 
   const classicReport = auditHtmlOffline({
@@ -157,6 +160,7 @@ async function main() {
     ttfbMs,
     mobileHtml,
     mobileTtfbMs,
+    botProbes,
     classicReport,
   };
   const firstPass = enrichSiteForAgents(enrichmentInput);
