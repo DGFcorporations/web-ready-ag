@@ -50,6 +50,12 @@ vi.mock("@/providers/trpc", () => ({
           },
         }),
       },
+      previewPromptBatch: {
+        useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+      },
+      importPromptBatch: {
+        useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+      },
     },
     titan: {
       auditLiveUrl: {

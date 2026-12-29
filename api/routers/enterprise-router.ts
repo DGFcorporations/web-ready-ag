@@ -39,6 +39,7 @@ import {
   serializeRequiredFindingsMarkdown,
   toPublicMlDecisionRecord,
   type ExternalEntitySourceType,
+  type GeoPromptImportFormat,
   type GeoPromptImportResult,
   type GeoPromptRunInput,
   type LlmEngineId,
@@ -70,6 +71,30 @@ function promptRunInsertRows(domain: string, runs: GeoPromptRunInput[]) {
     sentiment: r.sentiment,
     responseExcerpt: r.responseExcerpt ?? null,
   }));
+}
+
+function parsePromptImportOrThrow(
+  content: string,
+  format: GeoPromptImportFormat,
+): GeoPromptImportResult {
+  try {
+    return parseGeoPromptImportText(content, format);
+  } catch (err) {
+    if (err instanceof GeoPromptImportError) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: err.message });
+    }
+    throw err;
+  }
+}
+
+function summarizePromptImport(imported: GeoPromptImportResult) {
+  return {
+    format: imported.format,
+    runCount: imported.runs.length,
+    uniquePromptCount: imported.uniquePromptCount,
+    enginesCovered: imported.enginesCovered,
+    benchmark: evaluateGeoPromptBenchmark(imported.runs),
+  };
 }
 
 const sourceTypeSchema = z.enum([
@@ -371,6 +396,18 @@ export const enterpriseRouter = createRouter({
       return evaluateGeoPromptBenchmark(input.runs);
     }),
 
+  previewPromptBatch: adminQuery
+    .input(
+      z.object({
+        content: z.string().min(1).max(GEO_PROMPT_IMPORT_MAX_CHARS),
+        format: z.enum(["auto", "csv", "json"]).default("auto"),
+      }),
+    )
+    .mutation(({ input }) => {
+      const imported = parsePromptImportOrThrow(input.content, input.format);
+      return summarizePromptImport(imported);
+    }),
+
   importPromptBatch: adminQuery
     .input(
       z.object({
@@ -380,15 +417,7 @@ export const enterpriseRouter = createRouter({
       }),
     )
     .mutation(async ({ input }) => {
-      let imported: GeoPromptImportResult;
-      try {
-        imported = parseGeoPromptImportText(input.content, input.format);
-      } catch (err) {
-        if (err instanceof GeoPromptImportError) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: err.message });
-        }
-        throw err;
-      }
+      const imported = parsePromptImportOrThrow(input.content, input.format);
       const db = getDb();
       await db.insert(llmPromptRuns).values(promptRunInsertRows(input.domain, imported.runs));
       return {

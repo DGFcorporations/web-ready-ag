@@ -6,6 +6,7 @@ import Footer from "@/components/Footer";
 import { useAuth } from "@/hooks/useAuth";
 import { trpc } from "@/providers/trpc";
 import TitanEngineMatrix from "@/sections/TitanEngineMatrix";
+import PromptImportControl from "@/sections/PromptImportControl";
 import { Package, CreditCard, Settings, ArrowRight, Loader2, ShieldCheck, Activity, Database, Sparkles } from "lucide-react";
 
 type EnterpriseDashboardTab = "kpi" | "hydration" | "logs" | "prompts";
@@ -172,6 +173,7 @@ export default function Dashboard() {
                   : "Multi-LLM prompt tracking status: unconfigured (0 prompt runs ingested in DB)."
                 : "Sign in as admin to inspect multi-LLM Share of Model and citation provenance telemetry."}
             </p>
+            {user?.role === "admin" && <PromptImportControl />}
           </div>
         )}
       </div>

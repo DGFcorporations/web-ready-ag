@@ -194,6 +194,34 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
         content: "prompt,stage\nhello,decision",
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    await expect(
+      publicCaller.enterprise.previewPromptBatch({ content: "prompt" }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(
+      userCaller.enterprise.previewPromptBatch({ content: "prompt" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      adminCaller.enterprise.previewPromptBatch({
+        content:
+          "prompt,stage,engine,citedBrand,provenance,sentiment\nhello,decision,chatgpt,maybe,owned,favorable\n",
+      }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining("row 2: citedBrand"),
+    });
+    const preview = await adminCaller.enterprise.previewPromptBatch({
+      content:
+        "prompt,stage,engine,citedBrand,provenance,sentiment\nhello,decision,chatgpt,true,owned,favorable\n",
+    });
+    expect(preview).toMatchObject({
+      format: "csv",
+      runCount: 1,
+      uniquePromptCount: 1,
+      enginesCovered: ["chatgpt"],
+    });
+    expect(preview.benchmark.totalRuns).toBe(1);
+    expect(preview.benchmark.passes5EngineMinimum).toBe(false);
   });
 
   it("exposes runEnterpriseParityAudit, analyzeBigQueryWarehouse, and enrichSiteForAgents and gates live/DB telemetry writes with adminQuery", async () => {
