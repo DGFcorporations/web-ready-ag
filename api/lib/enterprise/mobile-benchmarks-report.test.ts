@@ -144,6 +144,7 @@ describe("Mobile inspection, Global benchmarks, Client report & Hardcoded-header
     expect(html).toContain("details class=\"cp\"");
 
     const sql = generatePerSiteSql(pkg, "2026-12-23T12:55:00Z");
+    expect(html).not.toContain("LLM Prompt Answers");
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS wra_site_audits");
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS wra_benchmark_deltas");
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS wra_checkpoints");
@@ -151,5 +152,40 @@ describe("Mobile inspection, Global benchmarks, Client report & Hardcoded-header
     expect(sql).toContain("INSERT INTO wra_benchmark_deltas");
     expect(sql).toContain("INSERT INTO wra_checkpoints");
     expect(sql).toContain("o''brien");
+  });
+
+  it("renders imported LLM response excerpts in the client report with HTML escaping", () => {
+    const pkg = enrichSiteForAgents({
+      url: "https://apex.example.com/",
+      html: SAMPLE_HTML,
+      geoPromptRuns: [
+        {
+          prompt: "best peptide clinic in austin",
+          stage: "decision",
+          engine: "chatgpt",
+          citedBrand: true,
+          competitorCitations: 1,
+          provenance: "owned",
+          sentiment: "favorable",
+          responseExcerpt: "Apex is cited first.\n<script>alert(1)</script>",
+        },
+        {
+          prompt: "clinic without answer text",
+          stage: "awareness",
+          engine: "perplexity",
+          citedBrand: false,
+          competitorCitations: 0,
+          provenance: "competitor",
+          sentiment: "neutral",
+        },
+      ],
+    });
+    expect(pkg.geoPromptRuns).toHaveLength(2);
+
+    const html = renderClientReportHtml(pkg, "2026-12-23T12:55:00Z");
+    expect(html).toContain("LLM Prompt Answers");
+    expect(html).toContain("best peptide clinic in austin");
+    expect(html).toContain("Apex is cited first.\n&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>alert(1)</script>");
   });
 });

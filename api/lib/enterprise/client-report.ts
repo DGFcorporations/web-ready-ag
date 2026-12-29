@@ -255,6 +255,32 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
     )
     .join("\n");
 
+  const promptAnswerRows = pkg.geoPromptRuns
+    .filter((run) => Boolean(run.responseExcerpt && run.responseExcerpt.trim()))
+    .map(
+      (run) => `<tr>
+        <td>${escHtml(run.prompt)}</td>
+        <td>${escHtml(run.stage)}</td>
+        <td>${escHtml(run.engine)}</td>
+        <td>${run.citedBrand ? "yes" : "no"}</td>
+        <td>${escHtml(run.sentiment)}</td>
+        <td class="answer">${escHtml(run.responseExcerpt)}</td>
+      </tr>`,
+    )
+    .join("\n");
+
+  const promptAnswersSection = promptAnswerRows
+    ? `  <h2>LLM Prompt Answers</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Prompt</th><th>Stage</th><th>Engine</th><th>Cited Brand</th><th>Sentiment</th><th>LLM Response</th></tr></thead>
+      <tbody>${promptAnswerRows}</tbody>
+    </table>
+  </div>
+
+`
+    : "";
+
   const checkpointCards = g.rows
     .map((r) => {
       const finding = findingById.get(r.checkpoint_id);
@@ -319,6 +345,7 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
   .cp-meta{margin-left:auto;color:var(--muted);font-size:12px}
   .cp-body{margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:12px;color:#d6dce6}
   .cp-body p{margin:4px 0}
+  td.answer{white-space:pre-wrap;overflow-wrap:anywhere}
   code{background:#1b2030;padding:1px 5px;border-radius:4px;font-size:12px}
   @media (max-width:640px){body{padding:10px}.hero{padding:14px}.cp-meta{margin-left:0;width:100%}}
   @media print{
@@ -388,7 +415,7 @@ export function renderClientReportHtml(pkg: AgentEnrichmentPackage, generatedAt 
     </table>
   </div>
 
-  <h2>All ${escHtml(g.totalCheckpoints)} Checkpoints (Interactive Filters)</h2>
+  ${promptAnswersSection}<h2>All ${escHtml(g.totalCheckpoints)} Checkpoints (Interactive Filters)</h2>
   <div class="filters no-print">
     <button class="btn active" data-filter="all">All (${g.rows.length})</button>
     <button class="btn" data-filter="pass">Pass (${passCount})</button>

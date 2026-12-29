@@ -20,6 +20,7 @@ import {
 } from "../json-ld";
 import { mdLink } from "../llms-txt";
 import type { AuditReport } from "../seo-audit/types";
+import type { GeoPromptRunInput } from "./types";
 import { generateBigQueryWarehouseSql } from "./bigquery-warehouse";
 import { buildEnterpriseRobotsTxt } from "./bot-governance";
 import {
@@ -135,6 +136,7 @@ export interface AgentEnrichmentPackage {
     enrichedHtmlPreview: string;
   };
   prioritizedActions: RankedRemediationAction[];
+  geoPromptRuns: GeoPromptRunInput[];
   parityBefore: EnterpriseParityReport;
   parityAfterPreview: EnterpriseParityReport;
   unifiedGraphBefore: UnifiedCheckpointGraphReport;
@@ -1068,6 +1070,7 @@ export function enrichSiteForAgents(
       enrichedHtmlPreview,
     },
     prioritizedActions,
+    geoPromptRuns: input.geoPromptRuns ?? [],
     parityBefore,
     parityAfterPreview,
     unifiedGraphBefore,
