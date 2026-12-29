@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery, adminQuery } from "../middleware";
 import { getDb } from "../queries/connection";
+import { loadPromptRunsForDomain, normalizePromptRunDomain } from "../queries/prompt-runs";
 import {
   aiReferralEvents,
   botAccessProbes,
@@ -60,8 +61,9 @@ import { defaultLiveAuditGuard, extractClientKey } from "../lib/rate-limit";
 const MAX_URL_LENGTH = 2048;
 
 function promptRunInsertRows(domain: string, runs: GeoPromptRunInput[]) {
+  const domainKey = normalizePromptRunDomain(domain) || domain.trim();
   return runs.map((r) => ({
-    domain,
+    domain: domainKey,
     promptText: r.prompt,
     stage: r.stage,
     engine: r.engine,
@@ -647,7 +649,9 @@ export const enterpriseRouter = createRouter({
         mlMode: z.enum(["off", "shadow"]).default("shadow"),
       }),
     )
-    .mutation(({ input }) => {
+    .mutation(async ({ input }) => {
+      const geoPromptRuns =
+        input.geoPromptRuns ?? (await loadPromptRunsForDomain(input.url));
       const classicReport = auditHtmlOffline({
         url: input.url,
         html: input.html,
@@ -658,6 +662,7 @@ export const enterpriseRouter = createRouter({
       });
       const firstPass = enrichSiteForAgents({
         ...input,
+        geoPromptRuns,
         classicReport,
       });
       const classicReportAfter = auditHtmlOffline({
@@ -669,6 +674,7 @@ export const enterpriseRouter = createRouter({
       });
       const bundle = enrichSiteForAgents({
         ...input,
+        geoPromptRuns,
         classicReport,
         classicReportAfter,
       });
@@ -733,6 +739,8 @@ export const enterpriseRouter = createRouter({
 
       const finalUrl = pageRes.finalUrl || validation.url.toString();
       const robotsTxt = robotsRes.ok ? robotsRes.text : undefined;
+      const geoPromptRuns =
+        input.geoPromptRuns ?? (await loadPromptRunsForDomain(validation.url.hostname));
       const classicReport = auditHtmlOffline({
         url: finalUrl,
         html: pageRes.text,
@@ -767,7 +775,7 @@ export const enterpriseRouter = createRouter({
           body: agentCardRes.text,
           truncated: Boolean(agentCardRes.truncated),
         },
-        geoPromptRuns: input.geoPromptRuns,
+        geoPromptRuns,
         brandNameOverride: input.brandNameOverride,
         targetLocalContextTokens: input.targetLocalContextTokens,
       };
@@ -871,7 +879,7 @@ export const enterpriseRouter = createRouter({
         geoPromptRuns: geoPromptRunsSchema.optional(),
       }),
     )
-    .mutation(({ input }) => {
+    .mutation(async ({ input }) => {
       const validation = validatePublicAuditUrl(input.url);
       if (!validation.ok || !validation.url) {
         throw new TRPCError({
@@ -880,6 +888,8 @@ export const enterpriseRouter = createRouter({
         });
       }
       const canonical = validation.url.toString();
+      const geoPromptRuns =
+        input.geoPromptRuns ?? (await loadPromptRunsForDomain(validation.url.hostname));
       const classicReport = auditHtmlOffline({
         url: canonical,
         html: input.html,
@@ -911,7 +921,7 @@ export const enterpriseRouter = createRouter({
         ttfbMs: input.ttfbMs,
         mobileHtml: input.mobileHtml,
         mobileTtfbMs: input.mobileTtfbMs,
-        geoPromptRuns: input.geoPromptRuns,
+        geoPromptRuns,
       });
       const requiredFindings = buildRequiredFindings(report);
       return {

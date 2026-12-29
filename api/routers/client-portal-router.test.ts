@@ -77,9 +77,15 @@ function makeQueryChain(tableName: "domains" | "snapshots" | "remediations") {
 }
 
 // Track table selection via schema table reference identity
-import { clientAuditSnapshots, clientDomains, clientRemediationItems } from "@db/schema";
+import {
+  clientAuditSnapshots,
+  clientDomains,
+  clientRemediationItems,
+  llmPromptRuns,
+} from "@db/schema";
 
 vi.mock("../queries/connection", () => ({
+  resolveDatabaseUrl: () => "mysql://test",
   getDb: () => ({
     select: () => ({
       from: (tbl: unknown) => {
@@ -101,6 +107,15 @@ vi.mock("../queries/connection", () => ({
                 limit: () => Promise.resolve(store.snapshots),
               }),
               limit: () => Promise.resolve(store.snapshots),
+            }),
+          };
+        }
+        if (tbl === llmPromptRuns) {
+          return {
+            where: () => ({
+              orderBy: () => ({
+                limit: () => Promise.resolve([]),
+              }),
             }),
           };
         }

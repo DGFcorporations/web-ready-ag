@@ -11,6 +11,7 @@ import {
 } from "@db/schema";
 import { adminQuery, authedQuery, createRouter, publicQuery } from "../middleware";
 import { getDb } from "../queries/connection";
+import { loadPromptRunsForDomain } from "../queries/prompt-runs";
 import {
   enrichSiteForAgents,
   generatePerSiteSql,
@@ -378,6 +379,8 @@ export const clientPortalRouter = createRouter({
         throw new TRPCError({ code: "NOT_FOUND", message: "Client domain not found." });
       }
 
+      const geoPromptRuns =
+        input.geoPromptRuns ?? (await loadPromptRunsForDomain(domain.domain));
       const classicReport = auditHtmlOffline({
         url: domain.domain,
         html: input.html,
@@ -395,7 +398,7 @@ export const clientPortalRouter = createRouter({
         llmsTxt: input.llmsTxt,
         llmsFullTxt: input.llmsFullTxt,
         ttfbMs: input.ttfbMs,
-        geoPromptRuns: input.geoPromptRuns,
+        geoPromptRuns,
         classicReport,
       });
       const classicReportAfter = auditHtmlOffline({
@@ -414,7 +417,7 @@ export const clientPortalRouter = createRouter({
         llmsTxt: input.llmsTxt,
         llmsFullTxt: input.llmsFullTxt,
         ttfbMs: input.ttfbMs,
-        geoPromptRuns: input.geoPromptRuns,
+        geoPromptRuns,
         classicReport,
         classicReportAfter,
       });
@@ -672,7 +675,9 @@ export const clientPortalRouter = createRouter({
       }
 
       try {
-        const pkg = await runLiveEnrichmentForUrl(domain.domain, input.geoPromptRuns);
+        const geoPromptRuns =
+          input.geoPromptRuns ?? (await loadPromptRunsForDomain(domain.domain));
+        const pkg = await runLiveEnrichmentForUrl(domain.domain, geoPromptRuns);
         const payload = buildSnapshotPersistencePayload(pkg);
         const [saved] = await db
           .insert(clientAuditSnapshots)

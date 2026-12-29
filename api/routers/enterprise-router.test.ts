@@ -1,4 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+
+const { storedPromptRuns } = vi.hoisted(() => ({
+  storedPromptRuns: { value: undefined as GeoPromptRunInput[] | undefined },
+}));
+
+vi.mock("../queries/prompt-runs", () => ({
+  loadPromptRunsForDomain: vi.fn(async () => storedPromptRuns.value),
+  normalizePromptRunDomain: (raw: string) => raw.trim().toLowerCase(),
+}));
+
 import { appRouter } from "../router";
 import type { TrpcContext } from "../context";
 import { buildEnterpriseRobotsTxt, type GeoPromptRunInput, type LlmEngineId } from "../lib/enterprise";
@@ -37,6 +47,10 @@ function createRoleCaller(role: "user" | "admin") {
 }
 
 describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
+  beforeEach(() => {
+    storedPromptRuns.value = undefined;
+  });
+
   it("getGovernancePolicy returns separated retrieval vs training bots (training allowed) and telemetry specs", async () => {
     const caller = createPublicCaller();
     const policy = await caller.enterprise.getGovernancePolicy();
@@ -219,6 +233,42 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
       benchmark: { totalRuns: 1, uniquePromptsCount: 1, enginesCovered: ["chatgpt"] },
     });
     expect(preview.benchmark.passes5EngineMinimum).toBe(false);
+  });
+
+  it("auto-loads stored prompt runs for the audited domain when none are supplied", async () => {
+    const sampleHtml = "<!doctype html><html lang='en'><head><title>Austin Longevity Clinic</title></head><body><main><h1>Austin Longevity Clinic</h1><p>Peptide therapy in Austin, TX starting at $275/mo.</p></main></body></html>";
+    const engines: LlmEngineId[] = ["chatgpt", "google_aio", "google_ai_mode", "perplexity", "claude"];
+    storedPromptRuns.value = engines.map((engine) => ({
+      prompt: "best peptide clinic in austin",
+      stage: "decision",
+      engine,
+      citedBrand: true,
+      competitorCitations: 0,
+      provenance: "owned",
+      sentiment: "favorable",
+    }));
+
+    const caller = createPublicCaller();
+    const unified = await caller.enterprise.runUnifiedCheckpointGraph({
+      url: "https://austinclinic.example.com/",
+      html: sampleHtml,
+    });
+    expect(unified.report.rows.find((r) => r.checkpoint_id === "geo-prompt-01")?.status).toBe("pass");
+
+    const enriched = await caller.enterprise.enrichSiteForAgents({
+      url: "https://austinclinic.example.com/",
+      html: sampleHtml,
+    });
+    expect(
+      enriched.unifiedGraphBefore.rows.find((r) => r.checkpoint_id === "geo-prompt-01")?.status,
+    ).toBe("pass");
+
+    const explicit = await caller.enterprise.runUnifiedCheckpointGraph({
+      url: "https://austinclinic.example.com/",
+      html: sampleHtml,
+      geoPromptRuns: [storedPromptRuns.value[0]],
+    });
+    expect(explicit.report.rows.find((r) => r.checkpoint_id === "geo-prompt-01")?.status).toBe("warn");
   });
 
   it("exposes runEnterpriseParityAudit, analyzeBigQueryWarehouse, and enrichSiteForAgents and gates live/DB telemetry writes with adminQuery", async () => {
