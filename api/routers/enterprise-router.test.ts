@@ -216,11 +216,8 @@ describe("tRPC Enterprise 4-Layer Router (enterprise-router)", () => {
     });
     expect(preview).toMatchObject({
       format: "csv",
-      runCount: 1,
-      uniquePromptCount: 1,
-      enginesCovered: ["chatgpt"],
+      benchmark: { totalRuns: 1, uniquePromptsCount: 1, enginesCovered: ["chatgpt"] },
     });
-    expect(preview.benchmark.totalRuns).toBe(1);
     expect(preview.benchmark.passes5EngineMinimum).toBe(false);
   });
 

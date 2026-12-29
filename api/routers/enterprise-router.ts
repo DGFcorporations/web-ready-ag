@@ -87,15 +87,10 @@ function parsePromptImportOrThrow(
   }
 }
 
-function summarizePromptImport(imported: GeoPromptImportResult) {
-  return {
-    format: imported.format,
-    runCount: imported.runs.length,
-    uniquePromptCount: imported.uniquePromptCount,
-    enginesCovered: imported.enginesCovered,
-    benchmark: evaluateGeoPromptBenchmark(imported.runs),
-  };
-}
+const promptImportContentSchema = z.object({
+  content: z.string().max(GEO_PROMPT_IMPORT_MAX_CHARS),
+  format: z.enum(["auto", "csv", "json"]).default("auto"),
+});
 
 const sourceTypeSchema = z.enum([
   "gbp",
@@ -397,25 +392,17 @@ export const enterpriseRouter = createRouter({
     }),
 
   previewPromptBatch: adminQuery
-    .input(
-      z.object({
-        content: z.string().min(1).max(GEO_PROMPT_IMPORT_MAX_CHARS),
-        format: z.enum(["auto", "csv", "json"]).default("auto"),
-      }),
-    )
+    .input(promptImportContentSchema)
     .mutation(({ input }) => {
       const imported = parsePromptImportOrThrow(input.content, input.format);
-      return summarizePromptImport(imported);
+      return {
+        format: imported.format,
+        benchmark: evaluateGeoPromptBenchmark(imported.runs),
+      };
     }),
 
   importPromptBatch: adminQuery
-    .input(
-      z.object({
-        domain: z.string().min(1).max(255),
-        content: z.string().min(1).max(GEO_PROMPT_IMPORT_MAX_CHARS),
-        format: z.enum(["auto", "csv", "json"]).default("auto"),
-      }),
-    )
+    .input(promptImportContentSchema.extend({ domain: z.string().min(1).max(255) }))
     .mutation(async ({ input }) => {
       const imported = parsePromptImportOrThrow(input.content, input.format);
       const db = getDb();

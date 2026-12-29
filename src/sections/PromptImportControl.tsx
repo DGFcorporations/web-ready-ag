@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { trpc } from "@/providers/trpc";
 import { AlertTriangle, CheckCircle2, ClipboardPaste, Upload } from "lucide-react";
 
@@ -6,9 +6,6 @@ type PromptImportFormat = "auto" | "csv" | "json";
 
 interface PromptBatchPreview {
   format: "csv" | "json";
-  runCount: number;
-  uniquePromptCount: number;
-  enginesCovered: string[];
   benchmark: {
     totalRuns: number;
     uniquePromptsCount: number;
@@ -55,6 +52,7 @@ export default function PromptImportControl() {
   const [issues, setIssues] = useState<string[]>([]);
   const [result, setResult] = useState<{ inserted: number } | null>(null);
   const [busy, setBusy] = useState<"check" | "save" | null>(null);
+  const fileReadId = useRef(0);
 
   const clearCheck = () => {
     setPreview(null);
@@ -64,6 +62,8 @@ export default function PromptImportControl() {
 
   const handleFileChange = async (file: File | undefined) => {
     clearCheck();
+    const readId = fileReadId.current + 1;
+    fileReadId.current = readId;
     if (!file) {
       setFileName(null);
       return;
@@ -71,8 +71,10 @@ export default function PromptImportControl() {
     setFileName(file.name);
     try {
       const text = await readFileText(file);
+      if (fileReadId.current !== readId) return;
       setContent(text);
     } catch (err) {
+      if (fileReadId.current !== readId) return;
       setContent("");
       setIssues(issuesFromError(err));
     }
@@ -157,7 +159,9 @@ export default function PromptImportControl() {
             type="file"
             accept=".csv,.json,text/csv,application/json"
             onChange={(e) => {
-              void handleFileChange(e.target.files?.[0]);
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              void handleFileChange(file);
             }}
             className="mt-1 block w-full text-[12px] text-[#D4D4D4] file:mr-2 file:border-0 file:bg-[#C8A45C] file:px-2 file:py-1 file:text-[12px] file:font-semibold file:text-[#0A0A0A]"
           />
@@ -173,6 +177,7 @@ export default function PromptImportControl() {
         <textarea
           value={content}
           onChange={(e) => {
+            fileReadId.current += 1;
             setContent(e.target.value);
             setFileName(null);
             clearCheck();
@@ -229,8 +234,8 @@ export default function PromptImportControl() {
           className="border border-[#C8A45C]/40 bg-[#141414] p-3 space-y-1 text-[12px] text-[#D4D4D4]"
         >
           <div className="text-[#C8A45C] font-semibold">
-            Ready to save: {preview.runCount} rows · {preview.uniquePromptCount} unique
-            prompts · {preview.format.toUpperCase()}
+            Ready to save: {preview.benchmark.totalRuns} rows ·{" "}
+            {preview.benchmark.uniquePromptsCount} unique prompts · {preview.format.toUpperCase()}
           </div>
           <div>
             Engines covered: {preview.benchmark.enginesCovered.join(", ") || "none"}

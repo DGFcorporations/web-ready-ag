@@ -26,9 +26,6 @@ const CSV_CONTENT =
 function previewResult(overrides: Record<string, unknown> = {}) {
   return {
     format: "csv",
-    runCount: 1,
-    uniquePromptCount: 1,
-    enginesCovered: ["chatgpt"],
     benchmark: {
       totalRuns: 1,
       uniquePromptsCount: 1,
